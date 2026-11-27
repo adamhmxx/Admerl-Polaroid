@@ -593,6 +593,8 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch { return null
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
 const toWorld = (sx, sy) => ({ x: (sx - cam.x) / cam.s, y: (sy - cam.y) / cam.s });
 const isEditable = n => n && (n.isContentEditable || n.tagName === "INPUT" || n.tagName === "TEXTAREA");
+// Escapes text before it goes inside an HTML attribute, so stored data can never break out of it.
+const escAttr = s => String(s == null ? "" : s).replace(/[&"'<>]/g, ch => ({ "&":"&amp;", '"':"&quot;", "'":"&#39;", "<":"&lt;", ">":"&gt;" })[ch]);
 function fmtDate(ms){
   const d = new Date(ms || Date.now());
   const p = n => String(n).padStart(2,"0");
@@ -818,8 +820,8 @@ function refreshMeta(){
   if (mode === "loading") { empty.hidden = false; return; }
   empty.hidden = items.size > 0;
   if (items.size === 0) {
-    $("#emptyTitle").textContent = mode === "local" && inViewer ? "Not connected to your online board" : readOnly() ? "Nothing here yet" : "Your board is empty";
-    $("#emptyText").textContent = mode === "local" && inViewer ? "Open this board at claude.ai in a browser where you’re signed in to see and save your photos." : readOnly() ? "Photos will show up here once they’re added." : "Add photos to get started.";
+    $("#emptyTitle").textContent = loadFailed ? "Couldn’t load the board" : mode === "local" && inViewer ? "Not connected to your online board" : readOnly() ? "Nothing here yet" : "Your board is empty";
+    $("#emptyText").textContent = loadFailed ? "Check your connection, then tap “Couldn’t load · tap to retry” at the top left." : mode === "local" && inViewer ? "Open this board at claude.ai in a browser where you’re signed in to see and save your photos." : readOnly() ? "Photos will show up here once they’re added." : "Add photos to get started.";
     $("#emptyActions").hidden = !canAddPhotos();
   }
 }
@@ -831,9 +833,10 @@ function setStatus(s, text){
   $("#status").dataset.s = s;
   $("#statusText").textContent = text || ({ saved:"Saved", saving:"Saving…", local:"Not syncing · this device only", slow:"Connecting…", error:"Couldn’t save · retrying", loading:"Loading…", readonly:"View only" })[s];
 }
-let localReason = "";
+let localReason = "", loadFailed = false;
 $("#status").addEventListener("click", () => {
   const st = $("#status").dataset.s;
+  if (loadFailed) { location.reload(); return; }
   if (st === "local") toast(localReason || "Online saving isn’t available here, so photos stay on this device. Open this board at claude.ai in a browser where you’re signed in to save and see them everywhere.", { duration: 9000 });
   else if (st === "error") toast("Some changes haven’t reached the online board yet. They’ll retry automatically while this page is open.", { duration: 7000 });
   else if (st === "readonly") toast("You can view this board but not change it.", { duration: 5000 });
@@ -1094,9 +1097,12 @@ async function initSupabase(){
     requestAnimationFrame(() => { if (!restoreCam()) fitAll(); });
   } catch (e) {
     clearTimeout(slowT); console.warn(e);
+    // Nothing was loaded, so lock editing: changes made on a blank copy would never sync.
+    loadFailed = true; canEdit = false;
     mode = "supa"; applyRole(); refreshMeta();
     setStatus("error", "Couldn’t load · tap to retry");
     toast("Couldn’t load the board. Check your connection.", { action: "Retry", duration: 15000, onAction: () => location.reload() });
+    addEventListener("online", () => location.reload(), { once: true });
     return;
   }
   if (!SUPA.open) sb.auth.onAuthStateChange((_evt, session) => { refreshAuth(session); });
@@ -1725,7 +1731,7 @@ function filmDropdown(it, update){
   const src = photoSrc(it);
   return menuDropdown({
     trigHtml: ICON.film, label: "Film: " + filmOf(it).label, current: filmOf(it).key,
-    options: FILMS.map(f => ({ key: f.key, label: f.label, icon: `<img class="thumb" alt="" src="${src}" style="filter:${f.css}">` })),
+    options: FILMS.map(f => ({ key: f.key, label: f.label, icon: `<img class="thumb" alt="" src="${escAttr(src)}" style="filter:${escAttr(f.css)}">` })),
     onPick: k => update(x => x.filter = k)
   });
 }
@@ -1966,6 +1972,8 @@ document.addEventListener("paste", e => {
 /* ---------------- keyboard ---------------- */
 addEventListener("keydown", e => {
   if (isEditable(e.target)) return;
+  // While the photo viewer or a slideshow is open, board shortcuts (Delete, N, S, ⌘A, ⌘D…) must not act on the board behind it.
+  if (!$("#lb").hidden || show.on) return;
   const mod = e.metaKey || e.ctrlKey;
   if (e.code === "Space") { if (!spaceDown) { spaceDown = true; vp.classList.add("tool-hand"); } e.preventDefault(); return; }
   if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomBy(1.25); return; }

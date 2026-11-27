@@ -640,11 +640,20 @@ vp.addEventListener("pointerdown", e => { glow.x = e.clientX; glow.y = e.clientY
 vp.addEventListener("pointerleave", () => { glow.target = 0; });
 addEventListener("pointerup", e => { if (e.pointerType === "touch") glow.target = 0; });
 addEventListener("resize", () => { sizeDots(); });
+const dotStillMq = matchMedia("(prefers-reduced-motion: reduce)");
+let dotKey = "", dotLast = 0;
 function drawDots(now){
   requestAnimationFrame(drawDots);
   if (!dotW) sizeDots();
   glow.on += (glow.target - glow.on) * 0.12;
-  const t = now / 1000, theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  // Save battery: redraw right away when the view or the pointer glow changes, otherwise the slow wave only needs ~30 fps.
+  // With reduced motion the wave stands still and the grid redraws only when something changes.
+  const still = dotStillMq.matches;
+  const key = `${cam.x},${cam.y},${cam.s},${dotW},${dotH},${theme},${Math.round(glow.x)},${Math.round(glow.y)},${glow.on.toFixed(3)}`;
+  if (key === dotKey && (still || now - dotLast < 33)) return;
+  dotKey = key; dotLast = now;
+  const t = still ? 0 : now / 1000;
   const pal = dotPal[theme];
   let g = 24 * cam.s; while (g < 12) g *= 4;
   const ox = ((cam.x % g) + g) % g + g / 2 - g, oy = ((cam.y % g) + g) % g + g / 2 - g;
@@ -842,8 +851,12 @@ $("#status").addEventListener("click", () => {
   else if (st === "readonly") toast("You can view this board but not change it.", { duration: 5000 });
   else if (st === "slow") toast("Still connecting to the online board…", { duration: 4000 });
 });
+// Items with a save still on its way: a server copy fetched meanwhile is older than what's on screen, so it must not overwrite or remove them.
+const pendingIds = new Map();
+const holdId = id => pendingIds.set(id, (pendingIds.get(id) || 0) + 1);
+const releaseId = id => { const n = (pendingIds.get(id) || 0) - 1; if (n > 0) pendingIds.set(id, n); else pendingIds.delete(id); };
 function enqueue(id, fn, attempt = 0){
-  pending++; setStatus("saving");
+  pending++; holdId(id); setStatus("saving");
   const p = (queues.get(id) || Promise.resolve()).then(fn).catch(err => {
     console.warn("write failed", err);
     const code = err && err.code;
@@ -852,11 +865,11 @@ function enqueue(id, fn, attempt = 0){
       setStatus("readonly");
     } else {
       setStatus("error");
-      if (attempt < 6) setTimeout(() => enqueue(id, fn, attempt + 1), Math.min(30000, 2000 * 2 ** attempt));
+      if (attempt < 6) { holdId(id); setTimeout(() => { releaseId(id); enqueue(id, fn, attempt + 1); }, Math.min(30000, 2000 * 2 ** attempt)); }
       else toast("Couldn’t save some changes. Check your connection and reload.");
     }
   }).finally(() => {
-    pending--;
+    pending--; releaseId(id);
     if (!pending && $("#status").dataset.s === "saving") setStatus("saved");
   });
   queues.set(id, p);
@@ -1005,8 +1018,12 @@ async function supaFetchAll(){
   }
   return rows;
 }
+// Live drag updates can arrive a moment after an item was deleted; ignore them for a few seconds so it doesn't reappear.
+const tombstones = new Map();
+const markDeleted = id => tombstones.set(id, Date.now());
+const recentlyDeleted = id => { const t = tombstones.get(id); if (t && Date.now() - t < 8000) return true; tombstones.delete(id); return false; };
 function applyRemoteRow(row){
-  if (!row || !row.id || busy.has(row.id)) return;
+  if (!row || !row.id || busy.has(row.id) || pendingIds.has(row.id)) return;
   const prev = items.get(row.id), it = { ...(row.data || {}), id: row.id };
   if (prev && JSON.stringify(clean(prev)) === JSON.stringify(clean(it))) return;
   items.set(it.id, it); render(it);
@@ -1016,7 +1033,7 @@ async function supaResync(){
     const rows = await supaFetchAll();
     const seen = new Set(rows.map(r => r.id));
     rows.forEach(applyRemoteRow);
-    for (const id of [...items.keys()]) if (!seen.has(id) && !busy.has(id) && !items.get(id)._uploading && !items.get(id)._draft) { items.delete(id); removeEl(id); selected.delete(id); }
+    for (const id of [...items.keys()]) if (!seen.has(id) && !busy.has(id) && !pendingIds.has(id) && !items.get(id)._uploading && !items.get(id)._draft) { items.delete(id); removeEl(id); selected.delete(id); }
     refreshMeta(); renderSelection();
     if ($("#status").dataset.s === "slow") setStatus("saved");
   } catch (e) { console.warn("resync", e); }
@@ -1067,7 +1084,7 @@ function startLive(){
     .on("broadcast", { event: "cur" }, ({ payload }) => showCursor(payload))
     .on("broadcast", { event: "items" }, ({ payload }) => {
       for (const raw of (payload && payload.its) || []) {
-        if (!raw || !raw.id || busy.has(raw.id)) continue;
+        if (!raw || !raw.id || busy.has(raw.id) || recentlyDeleted(raw.id)) continue;
         const it = { ...raw }; items.set(it.id, it); render(it);
       }
       positionCtx();
@@ -1111,7 +1128,9 @@ async function initSupabase(){
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, p => {
       if (p.eventType === "DELETE") {
         const id = p.old && p.old.id;
-        if (!id || busy.has(id) || !items.has(id)) return;
+        if (!id) return;
+        markDeleted(id);
+        if (busy.has(id) || !items.has(id)) return;
         items.delete(id); removeEl(id); selected.delete(id);
       } else applyRemoteRow(p.new);
       refreshMeta(); renderSelection();
@@ -1824,7 +1843,7 @@ function positionCtx(){
 function deleteSelected(){
   const removed = [...selected].map(id => items.get(id)).filter(Boolean).map(it => ({ ...it }));
   if (!removed.length) return;
-  removed.forEach(it => { items.delete(it.id); removeEl(it.id); persistDelete(it.id); });
+  removed.forEach(it => { markDeleted(it.id); items.delete(it.id); removeEl(it.id); persistDelete(it.id); });
   select([]); refreshMeta();
   // No notice on success. ⌘/Ctrl+Z restores the last delete; photo files are only removed after 30 s.
   if (lastDelete) { clearTimeout(lastDelete.timer); purgeRemoved(lastDelete.removed); }
@@ -1835,6 +1854,7 @@ function undoDelete(){
   if (!lastDelete) return false;
   clearTimeout(lastDelete.timer);
   const { removed } = lastDelete; lastDelete = null;
+  removed.forEach(it => tombstones.delete(it.id));
   removed.forEach(it => { items.set(it.id, it); render(it); persist(it); });
   select(removed.map(r => r.id)); refreshMeta();
   return true;
@@ -2095,12 +2115,14 @@ function closeLightbox(){ $("#lb").hidden = true; positionCtx(); }
 $("#lbClose").addEventListener("click", closeLightbox);
 $("#lbPrev").addEventListener("click", () => stepLb(-1));
 $("#lbNext").addEventListener("click", () => stepLb(1));
-$("#lb").addEventListener("click", e => { if (e.target.id === "lb") closeLightbox(); });
-$("#lb").addEventListener("pointerdown", e => { lb.sx = e.clientX; lb.sy = e.clientY; });
+// Close only on a plain click on the backdrop: not after a swipe, and not when a press started on the photo.
+$("#lb").addEventListener("click", e => { if (e.target.id === "lb" && lb.downOnBg && !lb.swiped) closeLightbox(); lb.swiped = false; });
+$("#lb").addEventListener("pointerdown", e => { lb.sx = e.clientX; lb.sy = e.clientY; lb.downOnBg = e.target.id === "lb"; lb.swiped = false; });
 $("#lb").addEventListener("pointerup", e => {
   if (lb.sx == null) return;
   const dx = e.clientX - lb.sx, dy = e.clientY - lb.sy; lb.sx = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) stepLb(dx < 0 ? 1 : -1);
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { lb.swiped = true; stepLb(dx < 0 ? 1 : -1); }
+  else if (Math.hypot(dx, dy) > 10) lb.swiped = true;
 });
 
 /* ---------------- slideshow ---------------- */
@@ -2219,7 +2241,9 @@ function wrapLines(ctx, text, maxW){
 }
 async function downloadChapter(sid){
   const sec = items.get(sid); if (!sec) return;
-  const dl = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads") : null;
+  // If the download helper isn't available, fall back to a normal browser download instead of failing silently.
+  let dl = null;
+  if (window.claude && typeof window.claude.use === "function") dl = await window.claude.use("downloads").catch(err => { console.warn("downloads", err); return null; });
   const saveBlob = async (filename, data) => {
     if (dl) return dl.save({ filename, data });
     const a = document.createElement("a");

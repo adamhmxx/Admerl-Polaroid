@@ -234,6 +234,10 @@ button{cursor:pointer}
 }
 @media (hover:none){
   [data-tip]:hover::after{display:none}
+  /* Small things get a larger invisible tap area. */
+  .item.deco.kind-pin::after{content:"";position:absolute;inset:calc(-14px * var(--inv))}
+  .item.deco.kind-tape::after{content:"";position:absolute;inset:calc(-10px * var(--inv)) calc(-4px * var(--inv))}
+  .item.stroke .hit{stroke-width:calc(32px * var(--inv))}
   .handle{width:calc(40px * var(--inv));height:calc(40px * var(--inv))}
   /* On touch, photos, notes and decorations scale with two fingers; corners resize chapters only. */
   #world.single .item.sel > .handle{display:none}
@@ -961,8 +965,46 @@ function saveLocal(){
 function persist(it){
   if (!it || it._draft || it._uploading) return;
   if (mode === "db") enqueue(it.id, () => db.collection("items").doc(it.id).set(clean(it)));
-  else if (mode === "supa") { if (canEdit) enqueue(it.id, () => supaWrite(sb.from("items").upsert({ id: it.id, data: clean(it), updated_at: new Date().toISOString() }))); }
+  else if (mode === "supa") { if (canEdit) { const id = it.id; enqueue(id, () => supaSave(id)); } }
   else if (mode === "local") saveLocal();
+}
+// The last copy of each item this device knows the server has. A save sends only the fields this device
+// changed since then, merged onto the server's current copy. Before, every save wrote the whole item, so a
+// device that was behind (a tab left open, a phone waking up) put old positions and titles back.
+const bases = new Map();
+function changedFields(local, base){
+  const d = {};
+  for (const k of new Set([...Object.keys(local), ...Object.keys(base)])) if (canon(local[k]) !== canon(base[k])) d[k] = local[k];
+  return d;
+}
+async function supaSave(id){
+  const it = items.get(id);
+  if (!it || it._draft || it._uploading) return;
+  const local = clean(it), base = bases.get(id);
+  let data = local, diff = null;
+  if (base) {
+    diff = changedFields(local, base);
+    if (!Object.keys(diff).length) return;
+    const { data: rows, error } = await sb.from("items").select("data").eq("id", id).limit(1);
+    if (error) throw Object.assign(new Error(error.message), { code: "unavailable" });
+    if (!rows || !rows.length) {
+      // Deleted on another device meanwhile: don't bring it back.
+      bases.delete(id);
+      if (!busy.has(id)) { items.delete(id); removeEl(id); selected.delete(id); refreshMeta(); renderSelection(); }
+      return;
+    }
+    data = { ...rows[0].data };
+    for (const k in diff) { if (diff[k] === undefined) delete data[k]; else data[k] = diff[k]; }
+  }
+  await supaWrite(sb.from("items").upsert({ id, data, updated_at: new Date().toISOString() }));
+  bases.set(id, data);
+  // Take in what others changed meanwhile, for fields this device hasn't changed since this save began.
+  const cur = items.get(id);
+  if (cur && diff) {
+    let ch = false;
+    for (const k in data) if (!(k in diff) && canon(cur[k]) === canon(local[k]) && canon(cur[k]) !== canon(data[k])) { cur[k] = data[k]; ch = true; }
+    if (ch) render(cur);
+  }
 }
 async function supaWrite(q){
   const { error } = await q;
@@ -973,7 +1015,7 @@ async function supaWrite(q){
 }
 function persistDelete(id){
   if (mode === "db") enqueue(id, () => db.collection("items").doc(id).delete());
-  else if (mode === "supa") { if (canEdit) enqueue(id, () => supaWrite(sb.from("items").delete().eq("id", id))); }
+  else if (mode === "supa") { if (canEdit) { bases.delete(id); enqueue(id, () => supaWrite(sb.from("items").delete().eq("id", id))); } }
   else if (mode === "local") saveLocal();
 }
 function saveTitle(t){
@@ -1123,8 +1165,21 @@ function keepLocal(prev, it){
   return it;
 }
 function applyRemoteRow(row){
-  if (!row || !row.id || busy.has(row.id) || pendingIds.has(row.id)) return;
-  const prev = items.get(row.id), it = { ...(row.data || {}), id: row.id };
+  if (!row || !row.id) return;
+  const data = row.data || {}, old = bases.get(row.id), prev = items.get(row.id);
+  bases.set(row.id, data);
+  if (busy.has(row.id) || pendingIds.has(row.id)) {
+    // This device is changing the item right now: take others' changes only for fields it hasn't touched.
+    if (prev && old) {
+      let ch = false;
+      for (const k of new Set([...Object.keys(data), ...Object.keys(old)])) {
+        if (canon(prev[k]) === canon(old[k]) && canon(prev[k]) !== canon(data[k])) { if (data[k] === undefined) delete prev[k]; else prev[k] = data[k]; ch = true; }
+      }
+      if (ch) render(prev);
+    }
+    return;
+  }
+  const it = { ...data, id: row.id };
   if (prev && canon(clean(prev)) === canon(clean(it))) return;
   items.set(it.id, keepLocal(prev, it)); render(it);
 }
@@ -1133,7 +1188,7 @@ async function supaResync(){
     const rows = await supaFetchAll();
     const seen = new Set(rows.map(r => r.id));
     rows.forEach(applyRemoteRow);
-    for (const id of [...items.keys()]) if (!seen.has(id) && !busy.has(id) && !pendingIds.has(id) && !items.get(id)._uploading && !items.get(id)._draft) { items.delete(id); removeEl(id); selected.delete(id); }
+    for (const id of [...items.keys()]) if (!seen.has(id) && !busy.has(id) && !pendingIds.has(id) && !items.get(id)._uploading && !items.get(id)._draft && bases.has(id)) { bases.delete(id); items.delete(id); removeEl(id); selected.delete(id); }
     refreshMeta(); renderSelection();
     if ($("#status").dataset.s === "slow") setStatus("saved");
   } catch (e) { console.warn("resync", e); }
@@ -1237,7 +1292,7 @@ async function initSupabase(){
       if (p.eventType === "DELETE") {
         const id = p.old && p.old.id;
         if (!id) return;
-        markDeleted(id);
+        markDeleted(id); bases.delete(id);
         if (busy.has(id) || !items.has(id)) return;
         items.delete(id); removeEl(id); selected.delete(id);
       } else applyRemoteRow(p.new);
@@ -1248,9 +1303,42 @@ async function initSupabase(){
       else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setStatus("slow");
     });
   startLive();
-  // Catch up on anything missed while the phone was asleep or offline.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") supaResync(); });
-  addEventListener("online", supaResync);
+  // Catch up on anything missed while the phone was asleep, the tab was in the background or offline.
+  // Until that's done, a drag pans instead of moving things, so nothing is changed from an out-of-date copy.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+    if (newVersion && !uploadsLeft() && !pending) { location.reload(); return; }
+    catchUp(Date.now() - hiddenAt > 2000);
+    checkVersion();
+  });
+  addEventListener("online", () => catchUp(true));
+  // A dropped live connection doesn't always say so; check in regularly while the board is on screen.
+  setInterval(() => { if (document.visibilityState === "visible" && !syncing) supaResync(); }, 45000);
+  setInterval(checkVersion, 300000);
+  checkVersion();
+}
+let syncing = false;
+async function catchUp(lock){
+  if (lock) { syncing = true; setStatus("slow", "Syncing…"); }
+  try { await supaResync(); } finally {
+    if (lock) { syncing = false; if ($("#status").dataset.s === "slow") setStatus(pending ? "saving" : "saved"); }
+  }
+}
+// A tab left open keeps running the page it loaded. When the site has been updated, reload into the new
+// version the next time the tab comes back (or offer it now), so old code can't keep editing the board.
+let pageTag = null, newVersion = false;
+async function checkVersion(){
+  try {
+    const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
+    const tag = r.headers.get("etag") || r.headers.get("last-modified");
+    if (!tag) return;
+    if (pageTag === null) { pageTag = tag; return; }
+    if (tag !== pageTag && !newVersion) {
+      newVersion = true;
+      toast("This board has been updated.", { action: "Reload", duration: 20000, onAction: () => { if (!uploadsLeft()) location.reload(); } });
+    }
+  } catch {}
 }
 async function refreshAuth(session){
   try {
@@ -1498,8 +1586,17 @@ function editFromTarget(target){
   else startEdit(el.querySelector(".sec-name"), id, "title");
   return true;
 }
-let lastTap = { t: 0, x: 0, y: 0, target: null };
-vp.addEventListener("dblclick", e => { editFromTarget(e.target); });
+let lastPointerType = "mouse";
+// Touch has its own tap handling (tap to pick, tap again to open); ignore the browser's double-tap "dblclick".
+vp.addEventListener("dblclick", e => { if (lastPointerType !== "touch") editFromTarget(e.target); });
+function tapPicked(id, target){
+  const it = items.get(id), el = els.get(id);
+  if (!it || !el) return;
+  if (it.type === "photo") { if (target && target.closest(".foot")) startEdit(el.querySelector(".cap"), id, "caption"); else openLightbox(id); }
+  else if (it.type === "note") startEdit(el.querySelector(".txt"), id, "text");
+  else if (it.type === "section") startEdit(el.querySelector(".sec-name"), id, "title");
+  positionCtx();
+}
 
 /* ---------------- pointer ---------------- */
 function setTool(t){
@@ -1567,7 +1664,8 @@ vp.addEventListener("pointerdown", e => {
   }
   if (e.button === 2) return;
   e.preventDefault();
-  const itemEl = e.target.closest(".item, .section");
+  lastPointerType = e.pointerType;
+  let itemEl = e.target.closest(".item, .section");
   const handle = e.target.closest(".handle");
   if (readOnly()) {
     // Viewers can look around: drag pans, a tap on a photo opens it, a tap on a chapter shows its options.
@@ -1575,7 +1673,21 @@ vp.addEventListener("pointerdown", e => {
     vp.classList.add("panning");
     return;
   }
-  const pan = tool === "hand" || spaceDown || e.button === 1 || (e.pointerType === "touch" && !itemEl && tool === "select");
+  // Touch: one finger pans unless it lands on something that's already selected. A tap picks a thing; a tap
+  // on what's already picked opens or edits it. Chapters are picked and moved by their title only, so a
+  // swipe across a chapter (or across a photo) moves the view, never the board's contents.
+  if (e.pointerType === "touch" && tool === "select" && !handle) {
+    let hit = itemEl;
+    if (hit && hit.classList.contains("section") && !e.target.closest(".sec-name")) hit = null;
+    const hid = hit ? hit.dataset.id : null;
+    if (!hid || !selected.has(hid) || syncing) {
+      gesture = { kind:"pan", sx:e.clientX, sy:e.clientY, cx:cam.x, cy:cam.y, touch:true, moved:false, tap: hid, pick: true };
+      vp.classList.add("panning"); ctxEl.classList.add("hide");
+      return;
+    }
+    itemEl = hit;
+  }
+  const pan = tool === "hand" || spaceDown || e.button === 1 || syncing || (e.pointerType === "touch" && !itemEl && tool === "select");
   if (pan) {
     gesture = { kind:"pan", sx:e.clientX, sy:e.clientY, cx:cam.x, cy:cam.y, touch: e.pointerType === "touch", moved:false };
     vp.classList.add("panning"); ctxEl.classList.add("hide");
@@ -1619,6 +1731,7 @@ vp.addEventListener("pointerdown", e => {
     const starts = new Map();
     ids.forEach(i => { const it = items.get(i); if (it) starts.set(i, { x: it.x, y: it.y }); });
     gesture = { kind:"move", start:w, sx:e.clientX, sy:e.clientY, starts, moved:false, hitId:id, shift:e.shiftKey,
+      touchTap: e.pointerType === "touch" && wasSelected, tapTarget: e.target,
       twistable: e.pointerType === "touch" && wasSelected && ["photo","deco","note"].includes(items.get(id)?.type) };
     return;
   }
@@ -1708,8 +1821,9 @@ addEventListener("pointermove", e => {
   }
 });
 
-function commitMove(){
-  const g = gesture;
+// Save a finished drag. The gesture is passed in: endPointer clears the current gesture before it gets here,
+// and reading the (already cleared) current gesture meant dragged photos and chapters were never saved.
+function commitMove(g = gesture){
   if (g && g.moved) for (const id of g.starts.keys()) { busy.delete(id); persist(items.get(id)); }
   else if (g) for (const id of g.starts.keys()) busy.delete(id);
 }
@@ -1731,22 +1845,21 @@ function endPointer(e){
     } else if (touches.size === 0) { gesture = null; positionCtx(); }
     return;
   }
-  if (e.type === "pointerup" && e.pointerType === "touch" && gesture && gesture.kind === "move" && !gesture.moved) {
-    const now = Date.now();
-    if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24 && lastTap.target === gesture.hitId) {
-      lastTap.t = 0; const tgt = document.elementFromPoint(e.clientX, e.clientY);
-      for (const id of gesture.starts.keys()) busy.delete(id);
-      gesture = null;
-      if (tgt) editFromTarget(tgt);
-      return;
-    }
-    lastTap = { t: now, x: e.clientX, y: e.clientY, target: gesture.hitId };
+  if (e.type === "pointerup" && gesture && gesture.kind === "move" && !gesture.moved && gesture.touchTap) {
+    // A tap on what's already picked: open the photo, or edit its caption / the note / the chapter title.
+    const g = gesture; gesture = null;
+    for (const id of g.starts.keys()) busy.delete(id);
+    tapPicked(g.hitId, g.tapTarget);
+    return;
   }
   if (!gesture) return;
   const g = gesture; gesture = null;
   if (g.kind === "pan") {
     vp.classList.remove("panning");
-    if (!g.moved) {
+    if (!g.moved && g.pick) {
+      const t = g.tap ? items.get(g.tap) : null;
+      select(t ? [t.id] : []);
+    } else if (!g.moved) {
       const t = g.tap ? items.get(g.tap) : null;
       if (t && t.type === "photo") openLightbox(t.id);
       else if (t && t.type === "section") select([t.id]);
@@ -1760,7 +1873,7 @@ function endPointer(e){
     if (g.moved) persist(items.get(g.id));
   }
   else if (g.kind === "move") {
-    commitMove();
+    commitMove(g);
     if (!g.moved && !g.shift && selected.size > 1 && !items.get(g.hitId)?.type?.includes("section")) select([g.hitId]);
     refreshMeta();
   } else if (g.kind === "resize") {

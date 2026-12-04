@@ -125,7 +125,10 @@ button{cursor:pointer}
 .logo-wrap{display:flex;flex-direction:column;gap:2px;pointer-events:none}
 .logo{margin:0;font-family:"Caveat","Bradley Hand","Segoe Print",cursive;font-weight:600;font-size:34px;line-height:1;color:var(--ink);letter-spacing:-.01em;transform:rotate(-2deg);transform-origin:0 50%;padding:2px 4px 0}
 .status{font-size:12px;color:var(--muted);padding-left:6px;display:none;align-items:center;gap:6px}
-.status[data-s="error"]{display:inline-flex}
+.status[data-s="error"],.status[data-s="uploading"]{display:inline-flex}
+.status[data-s="uploading"]{pointer-events:auto;cursor:pointer;margin-top:6px;padding:4px 10px 4px 8px;border-radius:999px;font-size:12px;font-weight:500;background:var(--panel);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow)}
+.status[data-s="uploading"] i{background:var(--warn);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
 .status[data-s="local"],.status[data-s="slow"],.status[data-s="error"],.status[data-s="readonly"]{pointer-events:auto;cursor:pointer;margin-top:6px;padding:4px 10px 4px 8px;border-radius:999px;font-size:12px;font-weight:500;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A}
 .status[data-s="error"]{background:#FEF2F2;color:#991B1B;border-color:#FECACA}
 .status[data-s="local"] i,.status[data-s="slow"] i{background:var(--warn)}
@@ -315,7 +318,7 @@ body.viewer #viewport{cursor:grab}
   .sec-row .n,.popover .empty{font-size:14px}
   .toast{font-size:14px}
   .toast button{min-height:40px;padding:0 14px;font-size:14px}
-  .status[data-s="local"],.status[data-s="slow"],.status[data-s="error"],.status[data-s="readonly"]{min-height:40px;font-size:14px;padding:0 14px 0 12px}
+  .status[data-s="local"],.status[data-s="slow"],.status[data-s="error"],.status[data-s="readonly"],.status[data-s="uploading"]{min-height:40px;font-size:14px;padding:0 14px 0 12px}
   .auth-btn{min-height:40px;font-size:14px}
   .auth-pop label,.auth-pop p{font-size:14px}
   .ctx{flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 24px)}
@@ -508,7 +511,7 @@ button svg .draw{stroke-dasharray:1 1;stroke-dashoffset:0}
 <div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
   <button class="round-btn lb-close" id="lbClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <button class="round-btn lb-nav lb-prev" id="lbPrev" aria-label="Previous photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <figure><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure>
+  <figure><img id="lbImg" alt="" crossorigin="anonymous"><figcaption id="lbCap"></figcaption></figure>
   <button class="round-btn lb-nav lb-next" id="lbNext" aria-label="Next photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
   <div class="lb-count" id="lbCount"></div>
 </div>
@@ -693,6 +696,7 @@ function applyCam(){
   world.style.setProperty("--inv", (1 / cam.s).toFixed(4));
   $("#zoomPct").textContent = Math.round(cam.s * 100) + "%";
   positionCtx();
+  scheduleHiRes();
   clearTimeout(camSaveT);
   if (camReady) camSaveT = setTimeout(() => lsSet("pw-cam", JSON.stringify(cam)), 300);
 }
@@ -737,8 +741,9 @@ function build(it){
     const rotIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5v4h-4"/></svg>';
     el.innerHTML = ["tl","tr","bl","br"].map(c => `<div class="rot ${c}" aria-hidden="true">${rotIcon}</div>`).join("") + `<div class="deco"></div><div class="ph"><img alt="" draggable="false" decoding="async"></div><div class="foot"><div class="cap" spellcheck="false"></div></div>` + HANDLES;
     const img = el.querySelector("img");
+    img.crossOrigin = "anonymous";   // lets an older photo's small copy be made from it (and keeps the browser cache consistent for downloads)
     img.addEventListener("error", () => { if (img.getAttribute("src")) el.classList.add("broken"); });
-    img.addEventListener("load", () => el.classList.remove("broken"));
+    img.addEventListener("load", () => { el.classList.remove("broken"); maybeHeal(it.id, img); });
   } else if (it.type === "stroke") {
     el.className = "item stroke";
     el.innerHTML = `<svg><path class="hit"/><path class="ln"/></svg>`;
@@ -757,6 +762,69 @@ function build(it){
   return el;
 }
 function photoSrc(it){ return it._url || (it.storagePath ? supaPhotoUrl(it.storagePath) : it.assetId ? "/_blob/" + it.assetId : (it.src || it._tmp || "")); }
+// The small copy for the board (falls back to the full photo for older photos that have none yet).
+function thumbSrc(it){ return it._tmp || (it.thumbPath ? supaPhotoUrl(it.thumbPath) : it.thumbAssetId ? "/_blob/" + it.thumbAssetId : "") || photoSrc(it); }
+const hasThumb = it => !!(it._tmp || it.thumbPath || it.thumbAssetId);
+// Swap an image's source only once the new one has loaded, so it never flashes blank or "couldn't load" in between.
+function swapSrc(img, src){
+  if (!img.getAttribute("src") || /^(blob|data):/.test(src)) { img.src = src; return; }
+  const pre = new Image(); pre.crossOrigin = "anonymous"; pre.decoding = "async";
+  const go = () => { if (img.dataset.src === src) img.src = src; };
+  pre.onload = go; pre.onerror = go; pre.src = src;
+}
+// When a photo is shown large on screen (zoomed in), load its full photo; go back to the small copy when zoomed out.
+let hiT;
+function scheduleHiRes(){ clearTimeout(hiT); hiT = setTimeout(hiResCheck, 200); }
+// Older photos were saved without a small copy. When one loads on the board for someone who can edit,
+// make its small copy from the loaded image and save it, one at a time, so the next visit is fast.
+const healQ = [], healed = new Set(); let healRunning = false;
+function maybeHeal(id, img){
+  const it = items.get(id);
+  if (!it || it.type !== "photo" || it._uploading || hasThumb(it) || healed.has(id) || !img.naturalWidth) return;
+  const supa = mode === "supa" && canEdit && it.storagePath && !/\.gif$/i.test(it.storagePath);
+  const dbm = mode === "db" && assets && it.assetId;
+  if (!supa && !dbm) return;
+  healed.add(id); healQ.push(id);
+  if (!healRunning) runHeal();
+}
+async function runHeal(){
+  healRunning = true;
+  while (healQ.length) {
+    const id = healQ.shift();
+    await new Promise(r => window.requestIdleCallback ? requestIdleCallback(r, { timeout: 2000 }) : setTimeout(r, 300));
+    try {
+      const it = items.get(id), img = els.get(id)?.querySelector("img");
+      if (!it || hasThumb(it) || !img || !img.naturalWidth) continue;
+      const blob = await thumbBlob(img, img.naturalWidth, img.naturalHeight);
+      const now = items.get(id); if (!now || hasThumb(now)) continue;
+      if (mode === "supa") {
+        const tpath = now.storagePath.replace(/\.[a-z0-9]+$/i, "") + "-t.jpg";
+        await supaUpload(tpath, blob, "image/jpeg");
+        const cur = items.get(id); if (!cur || cur.storagePath !== now.storagePath) continue;
+        cur.thumbPath = tpath; if (!busy.has(id)) persist(cur);
+      } else {
+        const r = await withRetry(() => assets.upload(blob));
+        const cur = items.get(id); if (!cur || cur.assetId !== now.assetId) continue;
+        cur.thumbAssetId = r.id; if (!busy.has(id)) persist(cur);
+      }
+    } catch (e) { console.warn("thumbnail", e); }
+  }
+  healRunning = false;
+}
+function hiResCheck(){
+  const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  for (const [id, el] of els) {
+    const it = items.get(id);
+    if (!it || it.type !== "photo" || it._uploading || !hasThumb(it)) continue;
+    // How many pixels of the small copy cover the frame's width (it is THUMB_MAX on its long side).
+    const ar = clamp(it.ratio || 1, .4, 2.5), avail = THUMB_MAX * (frameKey(it) === "original" ? Math.min(1, 1 / ar) : Math.min(ar, 1 / ar));
+    const px = it.w * cam.s * dpr, r = el.getBoundingClientRect();
+    const vis = r.right > -100 && r.left < W + 100 && r.bottom > -100 && r.top < H + 100;
+    const hi = el.dataset.hi === "1";
+    if (vis && px > avail * 1.15 && !hi) { el.dataset.hi = "1"; render(it); }
+    else if (hi && (!vis || px < avail * .8)) { el.dataset.hi = ""; render(it); }
+  }
+}
 function render(it){
   let el = els.get(it.id);
   if (!el) {
@@ -777,8 +845,8 @@ function render(it){
   el.style.transform = `rotate(${it.rot || 0}deg)`;
   if (it.type === "photo") {
     el.classList.toggle("uploading", !!it._uploading);
-    const img = el.querySelector("img"), src = photoSrc(it);
-    if (src && img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
+    const img = el.querySelector("img"), src = el.dataset.hi === "1" ? photoSrc(it) : thumbSrc(it);
+    if (src && img.dataset.src !== src) { img.dataset.src = src; swapSrc(img, src); }
     const r = clamp(it.ratio || 1, .4, 2.5);
     el.querySelector(".ph").style.aspectRatio = frameAspect(it, r);
     const cap = el.querySelector(".cap");
@@ -788,6 +856,7 @@ function render(it){
     const h = hashId(it.id);
     el.style.setProperty("--tape", TAPES[h % TAPES.length]);
     el.style.setProperty("--tape-rot", ((h % 9) - 4) + "deg");
+    scheduleHiRes();
   } else if (it.type === "stroke") {
     el.style.transform = "";
     el.style.width = it.w + "px"; el.style.height = it.h + "px";
@@ -838,7 +907,13 @@ function refreshMeta(){
 /* ---------------- persistence ---------------- */
 const queues = new Map();
 let pending = 0, writeDenied = false;
+let uploadTotal = 0, uploadDone = 0;
+function uploadsLeft(){ return uploadTotal - uploadDone; }
+function uploadText(){ return uploadTotal > 1 ? `Uploading ${Math.min(uploadDone + 1, uploadTotal)} of ${uploadTotal}…` : "Uploading photo…"; }
 function setStatus(s, text){
+  // While photos upload, that progress stays on show; saves in between don't hide it.
+  if ((s === "saving" || s === "saved") && uploadsLeft() > 0) s = "uploading";
+  if (s === "uploading") text = uploadText();
   $("#status").dataset.s = s;
   $("#statusText").textContent = text || ({ saved:"Saved", saving:"Saving…", local:"Not syncing · this device only", slow:"Connecting…", error:"Couldn’t save · retrying", loading:"Loading…", readonly:"View only" })[s];
 }
@@ -849,6 +924,7 @@ $("#status").addEventListener("click", () => {
   if (st === "local") toast(localReason || "Online saving isn’t available here, so photos stay on this device. Open this board at claude.ai in a browser where you’re signed in to save and see them everywhere.", { duration: 9000 });
   else if (st === "error") toast("Some changes haven’t reached the online board yet. They’ll retry automatically while this page is open.", { duration: 7000 });
   else if (st === "readonly") toast("You can view this board but not change it.", { duration: 5000 });
+  else if (st === "uploading") toast("Keep this page open until your photos finish uploading.", { duration: 5000 });
   else if (st === "slow") toast("Still connecting to the online board…", { duration: 4000 });
 });
 // Items with a save still on its way: a server copy fetched meanwhile is older than what's on screen, so it must not overwrite or remove them.
@@ -907,6 +983,13 @@ function saveTitle(t){
 function canAddPhotos(){ return mode === "local" || (mode === "db" && !!assets) || (mode === "supa" && canEdit); }
 
 /* ---------------- init ---------------- */
+// A remembered view can point at an empty spot once things have moved; then show everything instead.
+function anyInView(){
+  if (!items.size) return true;
+  const a = toWorld(0, 0), z = toWorld(innerWidth, innerHeight);
+  for (const it of items.values()) { const b = bounds(it); if (b.x < z.x && b.x + b.w > a.x && b.y < z.y && b.y + b.h > a.y) return true; }
+  return false;
+}
 function restoreCam(){
   try {
     const c = JSON.parse(lsGet("pw-cam") || "null");
@@ -926,15 +1009,18 @@ function startLocal(reason){
   if (!Array.isArray(arr)) arr = inViewer ? [] : SAMPLE.map(x => ({ ...x }));
   arr.forEach(it => { items.set(it.id, it); render(it); });
   refreshMeta();
-  requestAnimationFrame(() => { if (!restoreCam()) fitAll(); });
+  requestAnimationFrame(() => { if (!restoreCam() || !anyInView()) fitAll(); });
 }
 async function init(){
   applyCam();
   refreshMeta();
   const onWeb = !window.claude && /^https?:$/.test(location.protocol) && !/claude|anthropic/i.test(location.hostname);
   if (onWeb) {
+    // If the connection library didn't arrive from the first CDN, try a second one. Never fall back to a
+    // device-only board on the website: photos added there would silently never reach the shared board.
+    if (!(window.supabase && typeof window.supabase.createClient === "function")) await loadScript("https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js").catch(() => {});
     if (window.supabase && typeof window.supabase.createClient === "function") { initSupabase(); return; }
-    startLocal("The online board couldn’t be reached (the connection library didn’t load), so changes are saved on this device only. Reload to try again.");
+    failOnline();
     return;
   }
   // The viewer can attach window.claude a moment after the page starts; give it time.
@@ -956,11 +1042,11 @@ async function init(){
       if (ch.type === "removed") { items.delete(id); removeEl(id); selected.delete(id); continue; }
       const prev = items.get(id);
       const it = { ...ch.doc.data(), id };
-      if (prev && prev._url && prev.assetId === it.assetId) it._url = prev._url;
+      keepLocal(prev, it);
       items.set(id, it); render(it);
     }
     refreshMeta(); renderSelection();
-    if (firstLoad) { firstLoad = false; requestAnimationFrame(() => { if (!restoreCam()) fitAll(); }); }
+    if (firstLoad) { firstLoad = false; requestAnimationFrame(() => { if (!restoreCam() || !anyInView()) fitAll(); }); }
   }, err => {
     clearTimeout(slowT);
     console.warn(err);
@@ -1022,11 +1108,25 @@ async function supaFetchAll(){
 const tombstones = new Map();
 const markDeleted = id => tombstones.set(id, Date.now());
 const recentlyDeleted = id => { const t = tombstones.get(id); if (t && Date.now() - t < 8000) return true; tombstones.delete(id); return false; };
+// Same data regardless of key order (the database hands back keys in its own order, so a plain JSON compare
+// treated every echo of our own save as a change and re-rendered it).
+function canon(v){
+  if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}
+// Keep this device's ready-made image for a photo when its data is replaced by a copy from elsewhere, so it doesn't reload.
+function keepLocal(prev, it){
+  if (!prev || prev.type !== "photo") return it;
+  if (prev._tmp && (prev.storagePath || null) === (it.storagePath || null) && (prev.assetId || null) === (it.assetId || null)) it._tmp = prev._tmp;
+  if (prev._url && prev.assetId === it.assetId) it._url = prev._url;
+  return it;
+}
 function applyRemoteRow(row){
   if (!row || !row.id || busy.has(row.id) || pendingIds.has(row.id)) return;
   const prev = items.get(row.id), it = { ...(row.data || {}), id: row.id };
-  if (prev && JSON.stringify(clean(prev)) === JSON.stringify(clean(it))) return;
-  items.set(it.id, it); render(it);
+  if (prev && canon(clean(prev)) === canon(clean(it))) return;
+  items.set(it.id, keepLocal(prev, it)); render(it);
 }
 async function supaResync(){
   try {
@@ -1085,7 +1185,9 @@ function startLive(){
     .on("broadcast", { event: "items" }, ({ payload }) => {
       for (const raw of (payload && payload.its) || []) {
         if (!raw || !raw.id || busy.has(raw.id) || recentlyDeleted(raw.id)) continue;
-        const it = { ...raw }; items.set(it.id, it); render(it);
+        const prev = items.get(raw.id);
+        if (prev && prev._uploading) continue;
+        const it = keepLocal(prev, { ...raw }); items.set(it.id, it); render(it);
       }
       positionCtx();
     })
@@ -1099,6 +1201,17 @@ function startLive(){
   addEventListener("pointerup", e => { if (e.pointerType === "touch") setTimeout(() => sendCursor({ h: 1 }), 1500); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendCursor({ h: 1 }); });
 }
+function loadScript(src){
+  return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.append(sc); setTimeout(rej, 15000); });
+}
+// The online board couldn't load: lock editing (changes made on a blank copy would never sync) and offer a retry.
+function failOnline(){
+  loadFailed = true; canEdit = false;
+  mode = "supa"; applyRole(); refreshMeta();
+  setStatus("error", "Couldn’t load · tap to retry");
+  toast("Couldn’t load the board. Check your connection.", { action: "Retry", duration: 15000, onAction: () => location.reload() });
+  addEventListener("online", () => location.reload(), { once: true });
+}
 async function initSupabase(){
   sb = window.supabase.createClient(SUPA.url, SUPA.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   canEdit = SUPA.open;
@@ -1111,15 +1224,10 @@ async function initSupabase(){
     rows.forEach(applyRemoteRow);
     setStatus("saved"); applyRole();
     refreshMeta(); renderSelection();
-    requestAnimationFrame(() => { if (!restoreCam()) fitAll(); });
+    requestAnimationFrame(() => { if (!restoreCam() || !anyInView()) fitAll(); });
   } catch (e) {
     clearTimeout(slowT); console.warn(e);
-    // Nothing was loaded, so lock editing: changes made on a blank copy would never sync.
-    loadFailed = true; canEdit = false;
-    mode = "supa"; applyRole(); refreshMeta();
-    setStatus("error", "Couldn’t load · tap to retry");
-    toast("Couldn’t load the board. Check your connection.", { action: "Retry", duration: 15000, onAction: () => location.reload() });
-    addEventListener("online", () => location.reload(), { once: true });
+    failOnline();
     return;
   }
   if (!SUPA.open) sb.auth.onAuthStateChange((_evt, session) => { refreshAuth(session); });
@@ -1199,69 +1307,140 @@ function createSection(x, y, w = 720, h = 460){
   return it;
 }
 
+// Photos on the board use a small copy (THUMB_MAX px on the long side); the full photo loads only in the viewer or when zoomed in close.
+// Loading every full photo at once made the board slow to open and, on phones, ran out of memory.
+const THUMB_MAX = 800;
+async function thumbBlob(source, w, h){
+  const k = Math.min(1, THUMB_MAX / Math.max(w, h));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+  const c = cv.getContext("2d");
+  c.fillStyle = "#FFFFFF"; c.fillRect(0, 0, cv.width, cv.height);
+  c.imageSmoothingQuality = "high";
+  c.drawImage(source, 0, 0, cv.width, cv.height);
+  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .8));
+  cv.width = cv.height = 0;
+  if (!blob) throw new Error("encode");
+  return blob;
+}
 async function prepareImage(file, maxDim, quality, keepOriginal){
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch { try { bmp = await createImageBitmap(file); } catch { throw new Error("decode"); } }
-  const ratio = bmp.height / bmp.width;
-  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-  if (keepOriginal && ((scale === 1 && file.size < 3e6 && /jpe?g|png|webp/.test(file.type)) || (file.type === "image/gif" && file.size < 1.5e7))) {
-    bmp.close && bmp.close(); return { blob: file, ratio };
-  }
-  const cv = document.createElement("canvas");
-  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
-  bmp.close && bmp.close();
-  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", quality));
-  if (!blob) throw new Error("encode");
-  return { blob, ratio };
+  try {
+    const ratio = bmp.height / bmp.width;
+    const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const gif = file.type === "image/gif";
+    // GIFs keep their animation, so they get no still thumbnail.
+    const thumb = gif ? null : await thumbBlob(bmp, bmp.width, bmp.height);
+    if (keepOriginal && ((scale === 1 && file.size < 1.5e6 && /jpe?g|png|webp/.test(file.type)) || (gif && file.size < 1.5e7))) return { blob: file, ratio, thumb };
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", quality));
+    cv.width = cv.height = 0;
+    if (!blob) throw new Error("encode");
+    return { blob, ratio, thumb };
+  } finally { bmp.close && bmp.close(); }
 }
 const toDataURL = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Uploads retry on network trouble (phones drop connections when the screen locks or the app is switched).
+async function withRetry(fn, tries = 3){
+  let last;
+  for (let a = 0; a < tries; a++) {
+    if (a) await sleep(1500 * a * a);
+    try { return await fn(); } catch (e) { last = e; if (e && e.code && e.code !== "unavailable") break; }
+  }
+  throw last;
+}
+function supaUpload(path, blob, type){
+  return withRetry(async () => {
+    const { error } = await sb.storage.from(SUPA.bucket).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
+    if (!error) return;
+    const msg = error.message || "";
+    // A retry after an upload that actually arrived reports "already exists": that's a success.
+    if (error.statusCode == 409 || /already exists|duplicate/i.test(msg)) return;
+    throw Object.assign(new Error(msg), { code: /row-level security|unauthorized|permission/i.test(msg) ? "not_granted" : (error.statusCode == 413 ? "too_large" : "unavailable") });
+  });
+}
 
-async function addPhoto(file, x, y){
+// Photos upload two at a time, so picking many photos at once doesn't decode them all together and crash a phone.
+const uploadQ = [];
+let uploadActive = 0;
+function updateUploadStatus(){
+  if (uploadsLeft() > 0) setStatus("uploading");
+  else if ($("#status").dataset.s === "uploading") setStatus(pending ? "saving" : "saved");
+}
+function pumpUploads(){
+  while (uploadActive < 2 && uploadQ.length) {
+    const job = uploadQ.shift(); uploadActive++;
+    job().catch(() => {}).finally(() => {
+      uploadActive--; uploadDone++;
+      if (!uploadQ.length && !uploadActive) uploadTotal = uploadDone = 0;
+      updateUploadStatus(); pumpUploads();
+    });
+  }
+}
+function addPhoto(file, x, y){
   const id = uid();
-  const it = { id, type:"photo", x, y, w:260, rot:randRot(), ratio:1, frame:"1:1", caption:"", date:fmtDate(file.lastModified), z:++maxZ,
-    _uploading:true, _tmp:URL.createObjectURL(file) };
+  const it = { id, type:"photo", x, y, w:260, rot:randRot(), ratio:1, frame:"1:1", caption:"", date:fmtDate(file.lastModified), z:++maxZ, _uploading:true };
   busy.add(id); items.set(id, it); render(it); refreshMeta();
-  const devEl = els.get(id);
-  if (devEl) { devEl.classList.add("developing"); setTimeout(() => devEl.classList.remove("developing"), 5400); }
+  uploadTotal++; updateUploadStatus();
+  uploadQ.push(() => uploadPhoto(id, file));
+  pumpUploads();
+}
+async function uploadPhoto(id, file){
+  const cur = () => items.get(id);
+  const done = [];   // storage paths uploaded so far, removed again if the photo is deleted meanwhile
   try {
+    if (!cur()) return;
+    const local = mode === "local";
+    const { blob, ratio, thumb } = await prepareImage(file, local ? 1200 : 2048, local ? .82 : .86, !local);
+    let it = cur(); if (!it) return;
+    it.ratio = +ratio.toFixed(4);
+    // Show the small copy right away; it stays as the board's image for this session, so nothing reloads when the upload finishes.
+    if (thumb) {
+      it._tmp = URL.createObjectURL(thumb); render(it);
+      const el = els.get(id); if (el) { el.classList.add("developing"); setTimeout(() => el.classList.remove("developing"), 5400); }
+    }
+    const up = {};
     if (mode === "db") {
-      const { blob, ratio } = await prepareImage(file, 2400, .9, true);
-      it.ratio = +ratio.toFixed(4);
-      const r = await assets.upload(blob);
-      it.assetId = r.id; it._url = r.url;
+      const [r, t] = await Promise.all([withRetry(() => assets.upload(blob)), thumb ? withRetry(() => assets.upload(thumb)) : null]);
+      up.assetId = r.id; up._url = r.url; if (t) up.thumbAssetId = t.id;
     } else if (mode === "supa") {
-      const { blob, ratio } = await prepareImage(file, 2400, .9, true);
-      it.ratio = +ratio.toFixed(4);
       const type = blob.type || "image/jpeg";
       const ext = ({ "image/png":"png", "image/gif":"gif", "image/webp":"webp" })[type] || "jpg";
-      const path = `${id}-${Date.now().toString(36)}.${ext}`;
-      const { error } = await sb.storage.from(SUPA.bucket).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
-      if (error) throw Object.assign(new Error(error.message), { code: /row-level security|unauthorized|permission/i.test(error.message || "") ? "not_granted" : (error.statusCode == 413 ? "too_large" : "unavailable") });
-      it.storagePath = path;
+      const base = `${id}-${Date.now().toString(36)}`, path = `${base}.${ext}`, tpath = `${base}-t.jpg`;
+      await Promise.all([supaUpload(path, blob, type).then(() => done.push(path)), thumb ? supaUpload(tpath, thumb, "image/jpeg").then(() => done.push(tpath)) : null]);
+      up.storagePath = path; if (thumb) up.thumbPath = tpath;
     } else {
-      const { blob, ratio } = await prepareImage(file, 1200, .82, false);
-      it.ratio = +ratio.toFixed(4);
-      it.src = await toDataURL(blob);
+      up.src = await toDataURL(blob);
     }
+    it = cur();
+    if (!it) { if (done.length) sb.storage.from(SUPA.bucket).remove(done).catch(() => {}); return; }
+    Object.assign(it, up);
     delete it._uploading;
     busy.delete(id);
-    render(it); persist(it);
-    setTimeout(() => { if (it._tmp) { URL.revokeObjectURL(it._tmp); delete it._tmp; } }, 4000);
+    render(it); persist(it); refreshMeta();
   } catch (err) {
     console.warn(err);
-    busy.delete(id); items.delete(id); removeEl(id); refreshMeta();
+    if (done.length && sb) sb.storage.from(SUPA.bucket).remove(done).catch(() => {});
+    if (cur()) { busy.delete(id); items.delete(id); removeEl(id); selected.delete(id); refreshMeta(); renderSelection(); }
     const code = err && err.code;
     toast(err && err.message === "decode" ? `“${file.name}” couldn’t be read. Try JPG, PNG, or WebP.`
       : code === "too_large" ? `“${file.name}” is too large (max 20 MB).`
       : code === "quota_exceeded" ? "This board’s photo storage is full."
       : code === "not_granted" ? "Only the board’s editors can add photos. Sign in with an editor email."
-      : `Couldn’t upload “${file.name}”.`);
+      : `Couldn’t upload “${file.name}”. Check your connection and try again.`, { duration: 6000 });
+    throw err;
   }
 }
+// Keep the page open while photos are still uploading or changes are still saving.
+addEventListener("beforeunload", e => { if (uploadsLeft() > 0 || pending > 0) { e.preventDefault(); e.returnValue = ""; } });
 function addFiles(fileList, at){
   const files = [...fileList].filter(f => f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name));
   if (!files.length) { toast("Choose an image file: JPG, PNG, WebP, or GIF."); return; }
@@ -1747,7 +1926,7 @@ function menuDropdown({ trigHtml, label, options, current, onPick }){
   return wrap;
 }
 function filmDropdown(it, update){
-  const src = photoSrc(it);
+  const src = thumbSrc(it);
   return menuDropdown({
     trigHtml: ICON.film, label: "Film: " + filmOf(it).label, current: filmOf(it).key,
     options: FILMS.map(f => ({ key: f.key, label: f.label, icon: `<img class="thumb" alt="" src="${escAttr(src)}" style="filter:${escAttr(f.css)}">` })),
@@ -1847,7 +2026,8 @@ function deleteSelected(){
   select([]); refreshMeta();
   // No notice on success. ⌘/Ctrl+Z restores the last delete; photo files are only removed after 30 s.
   if (lastDelete) { clearTimeout(lastDelete.timer); purgeRemoved(lastDelete.removed); }
-  lastDelete = { removed, timer: setTimeout(() => { purgeRemoved(removed); lastDelete = null; }, 30000) };
+  // A photo deleted mid-upload can't be brought back (its upload is cancelled).
+  lastDelete = { removed: removed.filter(it => !it._uploading), timer: setTimeout(() => { purgeRemoved(removed); lastDelete = null; }, 30000) };
 }
 let lastDelete = null;
 function undoDelete(){
@@ -1861,16 +2041,16 @@ function undoDelete(){
 }
 function purgeRemoved(removed){
   if (mode === "db" && assets) {
-    const still = new Set([...items.values()].map(i => i.assetId).filter(Boolean));
-    removed.forEach(it => { if (it.assetId && !still.has(it.assetId)) assets.delete(it.assetId).catch(() => {}); });
+    const still = new Set([...items.values()].flatMap(i => [i.assetId, i.thumbAssetId]).filter(Boolean));
+    removed.forEach(it => [it.assetId, it.thumbAssetId].forEach(a => { if (a && !still.has(a)) assets.delete(a).catch(() => {}); }));
   } else if (mode === "supa" && canEdit) {
-    const still = new Set([...items.values()].map(i => i.storagePath).filter(Boolean));
-    const gone = removed.map(it => it.storagePath).filter(p => p && !still.has(p));
+    const still = new Set([...items.values()].flatMap(i => [i.storagePath, i.thumbPath]).filter(Boolean));
+    const gone = removed.flatMap(it => [it.storagePath, it.thumbPath]).filter(p => p && !still.has(p));
     if (gone.length) sb.storage.from(SUPA.bucket).remove(gone).catch(() => {});
   }
 }
 function duplicateSelected(){
-  const src = [...selected].map(id => items.get(id)).filter(Boolean);
+  const src = [...selected].map(id => items.get(id)).filter(it => it && !it._uploading);
   if (!src.length) return;
   const ids = src.sort((a,b) => (a.z||0)-(b.z||0)).map(it => {
     const c = { ...clean(it), id: uid(), x: it.x + 32, y: it.y + 32 };
@@ -2101,8 +2281,15 @@ function openLightbox(id){
 function showLb(){
   const it = items.get(lb.list[lb.i]);
   if (!it) { closeLightbox(); return; }
-  const img = $("#lbImg");
-  img.src = photoSrc(it);
+  // Show the small copy at once, then the full photo as soon as it has loaded.
+  const img = $("#lbImg"), full = photoSrc(it), small = thumbSrc(it);
+  img.dataset.want = full;
+  if (small && small !== full) {
+    img.src = small;
+    const pre = new Image(); pre.crossOrigin = "anonymous";
+    pre.onload = () => { if (img.dataset.want === full) img.src = full; };
+    pre.src = full;
+  } else img.src = full;
   img.style.setProperty("--film", filmOf(it).css);
   img.alt = it.caption || "Photo";
   $("#lbCap").textContent = it.caption || "";

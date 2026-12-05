@@ -64,6 +64,9 @@ button{cursor:pointer}
 .cursor svg{display:block;width:22px;height:22px;filter:drop-shadow(0 1px 1.5px rgba(28,25,23,.25))}
 .cursor.off{opacity:0}
 #layer-sections,#layer-items{position:absolute;left:0;top:0}
+/* Chapters always sit underneath photos, notes and decorations, however recently they were made. */
+#layer-sections{z-index:0}
+#layer-items{z-index:1}
 
 /* ---------- Polaroid ---------- */
 .item{position:absolute;transform-origin:50% 50%}

@@ -359,8 +359,8 @@ body.viewer .item .rot{display:none!important}
   background:radial-gradient(circle at 34% 30%,rgba(255,255,255,.85) 0 11%,rgba(255,255,255,0) 15%),var(--c);
   box-shadow:inset 0 calc(var(--w) * -.08) calc(var(--w) * .14) rgba(0,0,0,.28),0 calc(var(--w) * .14) calc(var(--w) * .2) rgba(28,25,23,.35)}
 .item.deco.kind-flower .deco-body{width:var(--w);height:var(--w);
-  filter:drop-shadow(0 calc(var(--w) * .05) calc(var(--w) * .045) rgba(28,25,23,.3)) drop-shadow(0 calc(var(--w) * .012) calc(var(--w) * .012) rgba(28,25,23,.2))}
-.item.deco.kind-flower .deco-body svg{display:block;width:100%;height:100%}
+  filter:drop-shadow(0 calc(var(--w) * .05) calc(var(--w) * .045) rgba(28,25,23,.24)) drop-shadow(0 calc(var(--w) * .012) calc(var(--w) * .012) rgba(28,25,23,.16))}
+.item.deco.kind-flower .deco-body svg,.item.deco.kind-flower .deco-body img{display:block;width:100%;height:100%;pointer-events:none}
 .item.deco.kind-flower{border-radius:50%}
 .ddmenu .flower-ic{width:22px;height:22px;flex:none;display:block}
 .ddmenu .flower-ic svg,.cbtn .flower-ic svg{width:100%;height:100%;display:block}
@@ -578,7 +578,7 @@ const FILMS = [
 ];
 const TAPE_COLORS = { cream:"rgba(238,224,186,.88)", rose:"rgba(232,184,184,.85)", sage:"rgba(186,206,176,.85)", sky:"rgba(180,202,224,.85)", lilac:"rgba(206,190,220,.85)", stone:"rgba(214,211,209,.9)" };
 const PIN_COLORS = { red:"#A63A32", navy:"#2F4A6D", ochre:"#B08A3E", olive:"#4B6043", ink:"#2B2622", ivory:"#EDE6D6" };
-// ---- 3D flower pins ----
+// ---- Clay flower pins: soft, matte, puffy shapes lit like modelling clay ----
 const FLOWER_SHAPES = [
   { key:"blossom",   label:"Blossom" },
   { key:"daisy",     label:"Daisy" },
@@ -587,74 +587,97 @@ const FLOWER_SHAPES = [
   { key:"rose",      label:"Rose" },
   { key:"sunflower", label:"Sunflower" }
 ];
-// Cute pastel petals, each with a center that suits it.
 const FLOWER_COLORS = {
-  pink:     { p:"#F9A8C9", c:"#FDE68A", label:"Bubblegum" },
-  peach:    { p:"#FDBA8C", c:"#FEF3C7", label:"Peach" },
-  butter:   { p:"#FDE68A", c:"#F59E0B", label:"Butter" },
-  mint:     { p:"#9FE3C3", c:"#FDE68A", label:"Mint" },
-  sky:      { p:"#9CCBFF", c:"#FFF1A8", label:"Sky" },
-  lavender: { p:"#C4B5FD", c:"#FDE68A", label:"Lavender" },
-  coral:    { p:"#FB7F93", c:"#FFE4A3", label:"Coral" },
-  cream:    { p:"#FFF4E2", c:"#FBBF24", label:"Cream" },
-  cherry:   { p:"#EF4444", c:"#FCD34D", label:"Cherry" }
+  pink:     { p:"#F7A6C4", c:"#FFE08A", label:"Bubblegum" },
+  peach:    { p:"#FFB48F", c:"#FFF1C9", label:"Peach" },
+  butter:   { p:"#FFE07A", c:"#FFA94D", label:"Butter" },
+  mint:     { p:"#9EE3C2", c:"#FFE08A", label:"Mint" },
+  sky:      { p:"#9CC9FF", c:"#FFF0A6", label:"Sky" },
+  lavender: { p:"#C3B1FA", c:"#FFE08A", label:"Lavender" },
+  coral:    { p:"#FF8A9A", c:"#FFE2A0", label:"Coral" },
+  cream:    { p:"#FFF3E0", c:"#FFC44D", label:"Cream" },
+  cherry:   { p:"#F0535B", c:"#FFD36B", label:"Cherry" }
 };
 function hexRgb(h){ const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
 function rgbHex(r, g, b){ return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
-// amt > 0 mixes toward white, < 0 toward a deep shade of the same hue.
-function shade(h, amt){ const [r, g, b] = hexRgb(h); if (amt >= 0) return rgbHex(r + (255 - r) * amt, g + (255 - g) * amt, b + (255 - b) * amt); const k = 1 + amt; return rgbHex(r * k, g * k * .96, b * k); }
+function shade(h, amt){ const [r, g, b] = hexRgb(h); if (amt >= 0) return rgbHex(r + (255 - r) * amt, g + (255 - g) * amt, b + (255 - b) * amt); const k = 1 + amt; return rgbHex(r * k, g * k * .97, b * k); }
 function flowerColors(color){
   const preset = FLOWER_COLORS[color];
   const p = preset ? preset.p : (/^#[0-9a-f]{6}$/i.test(color || "") ? color : FLOWER_COLORS.pink.p);
-  const c = preset ? preset.c : "#FDE68A";
-  return { p, pl: shade(p, .55), pd: shade(p, -.28), pe: shade(p, -.45), c, cl: shade(c, .6), cd: shade(c, -.35) };
+  const c = preset ? preset.c : "#FFE08A";
+  return { p, pl: shade(p, .35), pd: shade(p, -.22), c, cl: shade(c, .4), cd: shade(c, -.25) };
 }
 function flowerSVG(shape, color, uid){
   const k = flowerColors(color), id = "f" + String(uid).replace(/[^\w-]/g, "");
-  const ring = (n, el, off = 0) => Array.from({ length: n }, (_, i) => el.replace(/ROT/g, (off + i * 360 / n).toFixed(2))).join("");
+  // Each piece is lit on its own: a blurred copy of its outline acts as a height map, so edges curve away
+  // softly (diffuse light) with a broad, dull highlight (specular) - the look of rolled clay, not plastic.
   const defs = `<defs>
-    <linearGradient id="${id}p" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${k.pd}"/><stop offset=".42" stop-color="${k.pl}"/><stop offset=".7" stop-color="${k.p}"/><stop offset="1" stop-color="${k.pd}"/></linearGradient>
-    <radialGradient id="${id}r" cx=".5" cy=".95" r=".9"><stop offset="0" stop-color="${k.pe}" stop-opacity=".55"/><stop offset=".45" stop-color="${k.pe}" stop-opacity="0"/></radialGradient>
-    <radialGradient id="${id}c" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".18" stop-color="${k.cl}"/><stop offset=".6" stop-color="${k.c}"/><stop offset="1" stop-color="${k.cd}"/></radialGradient>
-    <radialGradient id="${id}s" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#000" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+    <filter id="${id}k" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="h"/>
+      <feDiffuseLighting in="h" surfaceScale="3.2" diffuseConstant="1" lighting-color="#ffffff" result="d"><feDistantLight azimuth="235" elevation="48"/></feDiffuseLighting>
+      <feSpecularLighting in="h" surfaceScale="3.2" specularConstant=".28" specularExponent="7" lighting-color="#ffffff" result="s"><feDistantLight azimuth="235" elevation="60"/></feSpecularLighting>
+      <feComposite in="d" in2="SourceAlpha" operator="in" result="d2"/>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+      <feComposite in="SourceGraphic" in2="d2" operator="arithmetic" k1=".72" k2=".42" result="lit"/>
+      <feComposite in="lit" in2="s2" operator="arithmetic" k2="1" k3=".5" result="o"/>
+      <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="2" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .09 0" result="grain"/>
+      <feComposite in="grain" in2="o" operator="over" result="og"/>
+      <feComposite in="og" in2="SourceAlpha" operator="in"/>
+    </filter>
+    <filter id="${id}o" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.4"/></filter>
   </defs>`;
-  const petal = (d, extra = "") => `<g transform="rotate(ROT 50 50)"${extra}><path d="${d}" fill="url(#${id}p)" stroke="${k.pe}" stroke-opacity=".35" stroke-width=".8"/><path d="${d}" fill="url(#${id}r)"/></g>`;
-  const head = (r, cx = 50, cy = 50) => `<circle cx="${cx}" cy="${cy + r * .18}" r="${r * 1.12}" fill="url(#${id}s)"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id}c)" stroke="${k.cd}" stroke-opacity=".4" stroke-width=".7"/><ellipse cx="${cx - r * .32}" cy="${cy - r * .38}" rx="${r * .32}" ry="${r * .2}" fill="#FFFFFF" opacity=".85" transform="rotate(-30 ${cx - r * .32} ${cy - r * .38})"/>`;
+  const ring = (n, el, off = 0) => Array.from({ length: n }, (_, i) => el.replace(/ROT/g, (off + i * 360 / n).toFixed(2))).join("");
+  // A soft contact shadow under each piece makes overlapping petals read as separate lumps of clay.
+  const piece = (d, fill, tf = "") => `<g filter="url(#${id}o)" opacity=".18"><path d="${d}" fill="#000" transform="translate(.6 1.5) ${tf}"/></g><g filter="url(#${id}k)"><path d="${d}" fill="${fill}" transform="${tf}"/></g>`;
+  const petals = (n, d, fill, off = 0) => ring(n, piece(d, fill, "rotate(ROT 50 50)"), off);
+  const ball = (r, fill, cx = 50, cy = 50) => piece(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`, fill);
   let body = "";
   if (shape === "daisy") {
-    const d = "M50 50 C45 44 43 26 46 14 C47 9 53 9 54 14 C57 26 55 44 50 50Z";
-    body = ring(14, petal(d), 12.86) + ring(14, petal(d)) + head(12);
+    body = petals(10, "M50 50 C42 44 39 26 42 17 C44 11 56 11 58 17 C61 26 58 44 50 50Z", k.p) + ball(13, k.c);
   } else if (shape === "sakura") {
-    const d = "M50 50 C38 44 30 28 36 16 C39 11 44 12 46 16 L50 21 L54 16 C56 12 61 11 64 16 C70 28 62 44 50 50Z";
-    const st = ring(5, `<g transform="rotate(ROT 50 50)"><path d="M50 50 L50 37" stroke="${k.pe}" stroke-width="1.1" stroke-linecap="round"/><circle cx="50" cy="36" r="1.9" fill="${k.c}" stroke="${k.cd}" stroke-width=".5"/></g>`, 36);
-    body = ring(5, petal(d)) + st + head(7);
+    const d = "M50 52 C37 46 29 31 33 20 C36 13 43 13 46 18 L50 23 L54 18 C57 13 64 13 67 20 C71 31 63 46 50 52Z";
+    const dots = ring(5, `<g transform="rotate(ROT 50 50)"><circle cx="50" cy="39" r="1.9" fill="${k.pd}" opacity=".55"/></g>`, 36);
+    body = petals(5, d, k.p) + dots + ball(8.5, k.c);
   } else if (shape === "tulip") {
-    const back = "M50 8 C66 15 74 40 67 63 C61 76 39 76 33 63 C26 40 34 15 50 8Z";
-    const left = "M29 24 C45 26 54 50 50 76 C34 78 20 66 20 47 C20 36 23 28 29 24Z";
-    const right = "M71 24 C55 26 46 50 50 76 C66 78 80 66 80 47 C80 36 77 28 71 24Z";
-    const leaf = `<path d="M50 70 C38 74 26 84 22 96 C37 94 47 86 51 76Z" fill="#86DDA8" stroke="#3E9C69" stroke-opacity=".5" stroke-width=".8"/><path d="M50 70 C62 74 74 84 78 96 C63 94 53 86 49 76Z" fill="#6CCB93" stroke="#3E9C69" stroke-opacity=".5" stroke-width=".8"/><path d="M28 92 C36 86 44 80 50 75" fill="none" stroke="#FFFFFF" stroke-opacity=".45" stroke-width="1.2" stroke-linecap="round"/>`;
-    const one = d => `<path d="${d}" fill="url(#${id}p)" stroke="${k.pe}" stroke-opacity=".35" stroke-width=".8"/><path d="${d}" fill="url(#${id}r)"/>`;
-    const shine = `<ellipse cx="41" cy="38" rx="3.2" ry="11" fill="#FFFFFF" opacity=".45" transform="rotate(12 41 38)"/><ellipse cx="60" cy="40" rx="2.2" ry="8" fill="#FFFFFF" opacity=".3" transform="rotate(-14 60 40)"/>`;
-    body = leaf + one(back) + one(left) + one(right) + shine;
+    const leafL = "M48 72 C38 72 27 80 22 93 C36 94 46 88 51 78Z", leafR = "M52 72 C62 72 73 80 78 93 C64 94 54 88 49 78Z";
+    const back = "M50 9 C66 15 73 38 68 60 C64 74 36 74 32 60 C27 38 34 15 50 9Z";
+    const left = "M30 25 C45 26 54 48 51 74 C35 77 21 66 21 48 C21 36 24 28 30 25Z";
+    const right = "M70 25 C55 26 46 48 49 74 C65 77 79 66 79 48 C79 36 76 28 70 25Z";
+    body = piece(leafL, "#8FD9A8") + piece(leafR, "#7CCF99") + piece(back, k.pd) + piece(left, k.p) + piece(right, k.p);
   } else if (shape === "rose") {
-    const outer = "M50 50 C34 46 26 30 34 18 C40 10 60 10 66 18 C74 30 66 46 50 50Z";
-    const mid = "M50 50 C40 47 35 37 40 29 C44 24 56 24 60 29 C65 37 60 47 50 50Z";
-    const swirl = `<circle cx="50" cy="50" r="12.5" fill="url(#${id}p)" stroke="${k.pe}" stroke-opacity=".4" stroke-width=".8"/>
-      <path d="M50 41 C57 41 60 47 58 52 C56 57 48 58 45 54 C42 50 45 45 50 46 C54 47 54 51 51 52" fill="none" stroke="${k.pe}" stroke-opacity=".75" stroke-width="1.6" stroke-linecap="round"/>
-      <ellipse cx="46" cy="44" rx="3.5" ry="2" fill="#FFFFFF" opacity=".55" transform="rotate(-30 46 44)"/>`;
-    body = ring(5, petal(outer)) + ring(5, petal(mid), 36) + swirl;
+    body = petals(5, "M50 50 C35 47 25 33 31 21 C36 12 64 12 69 21 C75 33 65 47 50 50Z", shade(k.p, -.1)) +
+      petals(5, "M50 50 C40 47 34 38 38 30 C41 24 59 24 62 30 C66 38 60 47 50 50Z", k.p, 36) +
+      ball(13, k.p) +
+      `<path d="M50 41 C57 41 60 47 58 52 C56 57 48 58 45 54 C42 50 45 45 50 46 C54 47 54 51 51 52" fill="none" stroke="${k.pd}" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>`;
   } else if (shape === "sunflower") {
-    const d = "M50 50 C45 41 45 24 50 9 C55 24 55 41 50 50Z";
-    const seeds = `<circle cx="50" cy="50" r="17" fill="url(#${id}k)" stroke="#3B2314" stroke-opacity=".5" stroke-width=".8"/>` +
-      Array.from({ length: 34 }, (_, i) => { const a = i * 2.39996, r = 2.6 * Math.sqrt(i + 1); return `<circle cx="${(50 + r * Math.cos(a)).toFixed(2)}" cy="${(50 + r * Math.sin(a)).toFixed(2)}" r="1.05" fill="#2A1709" opacity=".55"/>`; }).join("") +
-      `<ellipse cx="44" cy="43" rx="5" ry="3" fill="#FFFFFF" opacity=".35" transform="rotate(-30 44 43)"/>`;
-    body = `<defs><radialGradient id="${id}k" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#9A6A3E"/><stop offset=".6" stop-color="#6B4226"/><stop offset="1" stop-color="#3B2314"/></radialGradient></defs>` +
-      ring(16, petal(d, ` opacity=".92"`), 11.25) + ring(16, petal(d)) + seeds;
+    const seeds = Array.from({ length: 22 }, (_, i) => { const a = i * 2.39996, r = 2.7 * Math.sqrt(i + .6); return `<circle cx="${(50 + r * Math.cos(a)).toFixed(2)}" cy="${(50 + r * Math.sin(a)).toFixed(2)}" r="1.15" fill="#4A2C17" opacity=".45"/>`; }).join("");
+    const d = "M50 50 C42 43 40 26 46 15 C48 11 52 11 54 15 C60 26 58 43 50 50Z";
+    body = petals(11, d, shade(k.p, -.1), 16.36) + petals(11, d, k.p) + ball(17, "#8A5A35") + seeds;
   } else { // blossom
-    const d = "M50 50 C36 46 30 32 34 22 C38 13 62 13 66 22 C70 32 64 46 50 50Z";
-    body = ring(5, petal(d)) + head(11);
+    body = petals(5, "M50 51 C35 47 27 33 31 22 C35 12 65 12 69 22 C73 33 65 47 50 51Z", k.p) + ball(11.5, k.c);
   }
   return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" data-drawn="1" aria-hidden="true">${defs}${body}</svg>`;
+}
+// The clay lighting is costly to redraw, so each shape + color is drawn once into a picture and reused
+// (panning and zooming then stay smooth, also with many flowers on a phone).
+const FLOWER_PX = 512, flowerCache = new Map();
+function flowerURL(shape, color){
+  const key = (shape || "blossom") + "|" + (color || "pink");
+  if (!flowerCache.has(key)) flowerCache.set(key, new Promise(res => {
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(flowerSVG(shape, color, "r"));
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const cv = document.createElement("canvas"); cv.width = cv.height = FLOWER_PX;
+        cv.getContext("2d").drawImage(im, 0, 0, FLOWER_PX, FLOWER_PX);
+        cv.toBlob(b => res(b ? URL.createObjectURL(b) : src), "image/png");
+      } catch { res(src); }
+    };
+    im.onerror = () => res(src);
+    im.src = src;
+  }));
+  return flowerCache.get(key);
 }
 const decoColor = it => it.kind === "pin" ? (PIN_COLORS[it.color] || PIN_COLORS.red) : (TAPE_COLORS[it.color] || TAPE_COLORS.cream);
 const filmOf = it => (FILMS.find(f => f.key === it.filter) || FILMS[0]);
@@ -964,7 +987,15 @@ function render(it){
     el.className = "item deco kind-" + (it.kind === "pin" ? "pin" : it.kind === "flower" ? "flower" : "tape");
     if (it.kind === "flower") {
       const key = (it.shape || "blossom") + "|" + (it.color || "pink");
-      if (el.dataset.fk !== key) { el.dataset.fk = key; el.querySelector(".deco-body").innerHTML = flowerSVG(it.shape, it.color, it.id); }
+      if (el.dataset.fk !== key) {
+        el.dataset.fk = key;
+        const body = el.querySelector(".deco-body");
+        flowerURL(it.shape, it.color).then(u => {
+          if (el.dataset.fk !== key) return;
+          const im = document.createElement("img"); im.alt = ""; im.draggable = false; im.src = u;
+          body.replaceChildren(im);
+        });
+      }
     } else el.style.setProperty("--c", decoColor(it));
   } else {
     el.className = "item note"; el.style.setProperty("--pen", colorOf(it.color));
@@ -2763,7 +2794,7 @@ async function downloadChapter(sid){
       c.translate(b.x + b.w / 2, b.y + b.h / 2); c.rotate((it.rot || 0) * Math.PI / 180); c.translate(-b.w / 2, -b.h / 2);
       if (it.type === "deco" && it.kind === "flower") {
         try {
-          const im = await loadImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(flowerSVG(it.shape, it.color, "dl" + it.id)));
+          const im = await loadImg(await flowerURL(it.shape, it.color));
           c.shadowColor = "rgba(28,25,23,.3)"; c.shadowBlur = b.w * .06; c.shadowOffsetY = b.w * .05;
           c.drawImage(im, 0, 0, b.w, b.w);
         } catch {}

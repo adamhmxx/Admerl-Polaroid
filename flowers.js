@@ -15,17 +15,17 @@ const FLOWER_SHAPES = [
   { key:"lotus",     label:"Lotus" },
   { key:"hydrangea", label:"Hydrangea" }
 ];
-// Soft, calm pastels: gentle but never washed out.
+// Warm, calm pastels that sit softly on the white board: gentle, never washed out or glaring.
 const FLOWER_COLORS = {
-  pink:     { p:"#F2A5C0", c:"#F3CF7E", label:"Bubblegum" },
-  peach:    { p:"#F4B49A", c:"#F6D58C", label:"Peach" },
-  butter:   { p:"#F3D27E", c:"#EFAE6A", label:"Butter" },
-  mint:     { p:"#9DD6BE", c:"#F3CF7E", label:"Mint" },
-  sky:      { p:"#9DC3EA", c:"#F3CF7E", label:"Sky" },
-  lavender: { p:"#BCA8E8", c:"#F3CF7E", label:"Lavender" },
-  coral:    { p:"#F0A1A6", c:"#F6D58C", label:"Coral" },
-  cream:    { p:"#F3BA82", c:"#F6DA94", label:"Tangerine" },
-  cherry:   { p:"#E08A93", c:"#F3CF7E", label:"Cherry" }
+  pink:     { p:"#E8A0B6", c:"#E6C57C", label:"Bubblegum" },
+  peach:    { p:"#EBAD94", c:"#EACC89", label:"Peach" },
+  butter:   { p:"#E5C57D", c:"#E0A669", label:"Butter" },
+  mint:     { p:"#9BC9AB", c:"#E6C57C", label:"Mint" },
+  sky:      { p:"#9FBBD9", c:"#E6C57C", label:"Sky" },
+  lavender: { p:"#C0A7DA", c:"#E6C57C", label:"Lavender" },
+  coral:    { p:"#E69CA1", c:"#EACC89", label:"Coral" },
+  cream:    { p:"#E8B07D", c:"#EBD190", label:"Tangerine" },
+  cherry:   { p:"#D3878F", c:"#E6C57C", label:"Cherry" }
 };
 function hexRgb(h){ const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
 function rgbHex(r, g, b){ return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
@@ -34,7 +34,7 @@ function flowerColors(color){
   const preset = FLOWER_COLORS[color];
   const p = preset ? preset.p : (/^#[0-9a-f]{6}$/i.test(color || "") ? color : FLOWER_COLORS.pink.p);
   const c = preset ? preset.c : "#FFE08A";
-  return { p, pl: shade(p, .14), pd: shade(p, -.16), pe: shade(p, -.3), c, cl: shade(c, .35), cd: shade(c, -.2) };
+  return { p, pl: shade(p, .08), pd: shade(p, -.16), pe: shade(p, -.3), c, cl: shade(c, .25), cd: shade(c, -.2) };
 }
 // Moves a path's points by a "rotate(a cx cy)" or "translate(x y) rotate(a)" transform, so a petal can be drawn
 // in place without an SVG transform (lighting and gradients then come from the same side on every petal).
@@ -61,9 +61,9 @@ const clayFilter = id => `<filter id="${id}k" x="-25%" y="-25%" width="150%" hei
       <feSpecularLighting in="h" surfaceScale="3" specularConstant=".42" specularExponent="9" lighting-color="#ffffff" result="s"><feDistantLight azimuth="225" elevation="64"/></feSpecularLighting>
       <feComposite in="d" in2="SourceAlpha" operator="in" result="d2"/>
       <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
-      <feComposite in="SourceGraphic" in2="d2" operator="arithmetic" k1=".46" k2=".6" result="lit"/>
+      <feComposite in="SourceGraphic" in2="d2" operator="arithmetic" k1=".48" k2=".56" result="lit"/>
       <feColorMatrix in="lit" type="saturate" values="1.04" result="sat"/>
-      <feComposite in="sat" in2="s2" operator="arithmetic" k2="1" k3=".38" result="o"/>
+      <feComposite in="sat" in2="s2" operator="arithmetic" k2="1" k3=".28" result="o"/>
       <feComposite in="o" in2="SourceAlpha" operator="in"/>
     </filter>`;
 function flowerSVG(shape, color, uid){
@@ -97,7 +97,7 @@ function flowerSVG(shape, color, uid){
     const back = "M45 10 C48 7 52 7 55 10 C67 18 73 40 68 61 C64 74 36 74 32 61 C27 40 33 18 45 10Z";
     const left = "M30 25 C45 26 54 48 51 74 C35 77 21 66 21 48 C21 36 24 28 30 25Z";
     const right = "M70 25 C55 26 46 48 49 74 C65 77 79 66 79 48 C79 36 76 28 70 25Z";
-    body = piece(leafL, "#94D3A8") + piece(leafR, "#80C697") + piece(back, "PD") + piece(left, k.p) + piece(right, k.p);
+    body = piece(leafL, "#9CC5A4") + piece(leafR, "#8AB993") + piece(back, "PD") + piece(left, k.p) + piece(right, k.p);
   } else if (shape === "rose") {
     body = petals(5, "M50 50 C35 47 25 33 31 21 C36 12 64 12 69 21 C75 33 65 47 50 50Z", "PD") +
       petals(5, "M50 50 C40 47 34 38 38 30 C41 24 59 24 62 30 C66 38 60 47 50 50Z", k.p, 36) +
@@ -128,13 +128,13 @@ function flowerSVG(shape, color, uid){
       piece("M48 47 L69 22 L73 25 L52 51Z", k.c) + ball(3.4, k.c, 72, 21) + ball(2.6, k.c, 66, 17) + ball(2.6, k.c, 76, 27);
   } else if (shape === "lily") {
     const d = "M50 50 C40 41 39 22 46 10 C48 7 52 7 54 10 C61 22 60 41 50 50Z";
-    const stamens = ring(6, `<g transform="rotate(ROT 50 50)"><path d="M50 50 L50 30" stroke="#86C79B" stroke-width="1.4" stroke-linecap="round"/></g>`, 30) +
-      Array.from({ length: 6 }, (_, i) => { const a = (30 + i * 60) * Math.PI / 180; return ball(2.6, "#D79A72", +(50 + 19 * Math.sin(a)).toFixed(2), +(50 - 19 * Math.cos(a)).toFixed(2)); }).join("");
-    body = petals(3, d, "PD", 60) + petals(3, d, k.p) + stamens + ball(4.5, "#94D3A8");
+    const stamens = ring(6, `<g transform="rotate(ROT 50 50)"><path d="M50 50 L50 30" stroke="#8DBB98" stroke-width="1.4" stroke-linecap="round"/></g>`, 30) +
+      Array.from({ length: 6 }, (_, i) => { const a = (30 + i * 60) * Math.PI / 180; return ball(2.6, "#CF9670", +(50 + 19 * Math.sin(a)).toFixed(2), +(50 - 19 * Math.cos(a)).toFixed(2)); }).join("");
+    body = petals(3, d, "PD", 60) + petals(3, d, k.p) + stamens + ball(4.5, "#9CC5A4");
   } else if (shape === "lotus") {
     const pad = "M12 80 C12 70 88 70 88 80 C88 90 12 90 12 80Z";
     const d = "M50 74 C39 62 39 36 46 22 C48 18 52 18 54 22 C61 36 61 62 50 74Z";
-    body = piece(pad, "#94D3A8") +
+    body = piece(pad, "#9CC5A4") +
       [-62, 62].map(a => piece(d, "PD", `rotate(${a} 50 74)`)).join("") +
       [-32, 32].map(a => piece(d, "PD", `rotate(${a} 50 74)`)).join("") +
       piece(d, k.p) + ball(4, k.c, 50, 66);

@@ -15,7 +15,13 @@ An infinite canvas for displaying photos as polaroids, grouped into titled chapt
 
 ## How it's hosted
 
-- **Website:** a single static page (`index.html`), deployed on Vercel straight from this repo. No build step.
+- **Website:** a static site deployed on Vercel straight from this repo, no build step:
+  - `index.html`: the page markup
+  - `styles.css`: all styles (light and dark mode)
+  - `flowers.js`: the clay flower pins (shapes, colors, rendering)
+  - `app.js`: everything else (board, photos, sync)
+  
+  After editing `styles.css`, `flowers.js` or `app.js`, run `node scripts/stamp-assets.mjs` before committing. It updates the `?v=` version on each file in `index.html`, so browsers load the new files and open tabs notice the update.
 - **Data:** Supabase. Board items live in the `items` table, photos in the public `photos` storage bucket, and changes stream to every open device through Supabase Realtime.
 - **Access:** the board is open: anyone with the link can view and edit, so share it only with people you trust. Uploads are limited to images up to 20 MB. To require sign-in again, set `open: false` in the `SUPA` config in `index.html` and re-run the editor policies from `setup.sql`.
 

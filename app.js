@@ -119,8 +119,10 @@ const dotsCv = document.getElementById("dots"), dctx = dotsCv.getContext("2d");
 let dotW = 0, dotH = 0, dotDpr = 1;
 const dotPal = { base: [168,162,158], hot: [87,83,78] };
 const glow = { x: -1e4, y: -1e4, on: 0, target: 0 };
+// Phones draw the dots at 1x: they are tiny either way, and it is a quarter of the work.
+const coarsePointer = matchMedia("(pointer: coarse)");
 function sizeDots(){
-  dotDpr = Math.min(2, devicePixelRatio || 1);
+  dotDpr = coarsePointer.matches ? 1 : Math.min(2, devicePixelRatio || 1);
   dotW = vp.clientWidth; dotH = vp.clientHeight;
   dotsCv.width = Math.round(dotW * dotDpr); dotsCv.height = Math.round(dotH * dotDpr);
 }
@@ -131,56 +133,84 @@ vp.addEventListener("pointerleave", () => { glow.target = 0; });
 addEventListener("pointerup", e => { if (e.pointerType === "touch") glow.target = 0; });
 addEventListener("resize", () => { sizeDots(); });
 const dotStillMq = matchMedia("(prefers-reduced-motion: reduce)");
+const DOT_LV = 14, DOT_R = 150, DOT_A0 = 0.5, DOT_A1 = 0.15, DOT_R0 = 1.05, TAU = Math.PI * 2;
+const WAVE_K = 1 / (Math.SQRT2 * 460), WAVE_SPEED = 0.32;
 let dotKey = "", dotLast = 0, waveW = new Float64Array(0);
-function drawDots(now){
-  requestAnimationFrame(drawDots);
-  if (!lbEl.hidden) return;   // hidden behind the photo viewer
-  if (!dotW) sizeDots();
-  glow.on += (glow.target - glow.on) * 0.12;
-  // Save battery: redraw right away when the view or the pointer glow changes, otherwise the slow wave only needs ~30 fps.
-  // With reduced motion the wave stands still and the grid redraws only when something changes.
-  const still = dotStillMq.matches;
-  const key = `${cam.x},${cam.y},${cam.s},${dotW},${dotH},${Math.round(glow.x)},${Math.round(glow.y)},${glow.on.toFixed(3)}`;
-  if (key === dotKey && (still || now - dotLast < 33)) return;
-  dotKey = key; dotLast = now;
-  const t = still ? 0 : now / 1000;
-  const pal = dotPal;
+// The wave pauses while the board is panned or zoomed and travels with the board meanwhile (waveShift), so it
+// carries on from the same place afterwards. waveClock only runs while the board is still.
+let waveClock = 0, waveShift = 0, waveTick = 0, camMovedAt = -1e9, prevCam = null, dotCache = null;
+// Draws the dots that fall inside the screen rectangle x0,y0 – x1,y1 (screen pixels) onto context c.
+function paintDots(c, x0, y0, x1, y1, t, withGlow){
   let g = 24 * cam.s; while (g < 12) g *= 4;
-  const ox = ((cam.x % g) + g) % g + g / 2 - g, oy = ((cam.y % g) + g) % g + g / 2 - g;
-  const c = dctx; c.setTransform(dotDpr, 0, 0, dotDpr, 0, 0); c.clearRect(0, 0, dotW, dotH);
-  const R = 150, R2 = R * R, lam = 460, speed = 0.32, r0 = 1.05, A0 = 0.5, A1 = 0.15;
-  const tau = Math.PI * 2, k = 1 / (Math.SQRT2 * lam);
+  const bx = ((cam.x % g) + g) % g + g / 2, by = ((cam.y % g) + g) % g + g / 2;   // a dot sits at bx + n·g, by + m·g
+  const ox = bx + Math.floor((x0 - bx) / g) * g, oy = by + Math.floor((y0 - by) / g) * g;
   // Most dots are batched by brightness level (one fill per level); only the few under the pointer are drawn one by one.
-  const LV = 14, paths = Array.from({ length: LV }, () => new Path2D()), hot = [];
-  // The wave runs along the bottom-left → top-right diagonal and moves with time. Every dot on one diagonal
-  // (same x - y) has the same brightness, so it is worked out once per diagonal instead of once per dot.
-  const cols = Math.ceil((dotW + g - ox) / g), rows = Math.ceil((dotH + g - oy) / g);
-  if (waveW.length < cols + rows + 1) { waveW = new Float64Array(cols + rows + 1); }
+  const paths = Array.from({ length: DOT_LV }, () => new Path2D()), hot = [];
+  // The wave runs along the bottom-left → top-right diagonal. Every dot on one diagonal (same x - y) has the
+  // same brightness, so it is worked out once per diagonal instead of once per dot.
+  const cols = Math.ceil((x1 + g - ox) / g), rows = Math.ceil((y1 + g - oy) / g);
+  if (waveW.length < cols + rows + 1) waveW = new Float64Array(cols + rows + 1);
   for (let d = -rows; d <= cols; d++) {
-    const w = 0.5 + 0.5 * Math.sin(tau * ((ox - oy + d * g) * k - t * speed));
+    const w = 0.5 + 0.5 * Math.sin(TAU * ((ox - oy + d * g - waveShift) * WAVE_K - t * WAVE_SPEED));
     waveW[d + rows] = w * w * w;
   }
+  const glowing = withGlow && glow.on > 0.01, R2 = DOT_R * DOT_R;
   for (let j = 0; j < rows; j++) {
     const y = oy + j * g;
     for (let i = 0; i < cols; i++) {
       const x = ox + i * g, w3 = waveW[i - j + rows];
-      const a = A0 + A1 * w3;
-      if (glow.on > 0.01) {
+      if (glowing) {
         const dx = x - glow.x, dy = y - glow.y, d2 = dx * dx + dy * dy;
-        if (d2 < R2) { const f = 1 - Math.sqrt(d2) / R, b = f * f * glow.on; if (b > 0.02) { hot.push(x, y, Math.min(A0 + A1, a + b * A1), b); continue; } }
+        if (d2 < R2) { const f = 1 - Math.sqrt(d2) / DOT_R, b = f * f * glow.on; if (b > 0.02) { hot.push(x, y, Math.min(DOT_A0 + DOT_A1, DOT_A0 + DOT_A1 * w3 + b * DOT_A1), b); continue; } }
       }
       // The crest is brighter and the dots swell a little as it passes.
-      const l = Math.min(LV - 1, Math.round(w3 * (LV - 1))), rr = r0 + 0.15 * l / (LV - 1);
-      paths[l].moveTo(x + rr, y); paths[l].arc(x, y, rr, 0, tau);
+      const l = Math.min(DOT_LV - 1, Math.round(w3 * (DOT_LV - 1))), rr = DOT_R0 + 0.15 * l / (DOT_LV - 1);
+      paths[l].moveTo(x + rr, y); paths[l].arc(x, y, rr, 0, TAU);
     }
   }
-  const [br, bg, bb] = pal.base;
-  for (let l = 0; l < LV; l++) { c.fillStyle = `rgba(${br},${bg},${bb},${(A0 + A1 * l / (LV - 1)).toFixed(3)})`; c.fill(paths[l]); }
+  const [br, bg, bb] = dotPal.base;
+  for (let l = 0; l < DOT_LV; l++) { c.fillStyle = `rgba(${br},${bg},${bb},${(DOT_A0 + DOT_A1 * l / (DOT_LV - 1)).toFixed(3)})`; c.fill(paths[l]); }
   for (let n = 0; n < hot.length; n += 4) {
     const x = hot[n], y = hot[n + 1], a = hot[n + 2], m = hot[n + 3] * 0.25;
-    c.fillStyle = `rgba(${Math.round(br + (pal.hot[0] - br) * m)},${Math.round(bg + (pal.hot[1] - bg) * m)},${Math.round(bb + (pal.hot[2] - bb) * m)},${a.toFixed(3)})`;
-    c.beginPath(); c.arc(x, y, r0 + m * 0.15, 0, tau); c.fill();
+    c.fillStyle = `rgba(${Math.round(br + (dotPal.hot[0] - br) * m)},${Math.round(bg + (dotPal.hot[1] - bg) * m)},${Math.round(bb + (dotPal.hot[2] - bb) * m)},${a.toFixed(3)})`;
+    c.beginPath(); c.arc(x, y, DOT_R0 + m * 0.15, 0, TAU); c.fill();
   }
+}
+function drawDots(now){
+  requestAnimationFrame(drawDots);
+  if (!lbEl.hidden) return;   // hidden behind the photo viewer
+  if (!dotW) sizeDots();
+  const still = dotStillMq.matches, moving = now - camMovedAt < 180;
+  const panning = moving && prevCam && prevCam.s === cam.s;
+  if (panning) waveShift += (cam.x - prevCam.x) - (cam.y - prevCam.y);
+  if (!moving && !still) waveClock += Math.min(100, now - (waveTick || now));
+  waveTick = now; prevCam = { x: cam.x, y: cam.y, s: cam.s };
+  glow.on += (glow.target - glow.on) * 0.12;
+  // Save battery: redraw right away when the view or the pointer glow changes, otherwise the slow wave only needs ~20 fps.
+  // With reduced motion the wave stands still and the grid redraws only when something changes.
+  const key = `${cam.x},${cam.y},${cam.s},${dotW},${dotH},${Math.round(glow.x)},${Math.round(glow.y)},${glow.on.toFixed(3)}`;
+  if (key === dotKey && (still || now - dotLast < 50)) return;
+  dotKey = key; dotLast = now;
+  const t = waveClock / 1000, c = dctx;
+  c.setTransform(dotDpr, 0, 0, dotDpr, 0, 0); c.clearRect(0, 0, dotW, dotH);
+  if (panning) {
+    // While panning the dots only slide with the board: draw them once with a margin around the screen and
+    // move that picture, redrawing only when it would run out.
+    const M = 320, W = dotW + 2 * M, H = dotH + 2 * M;
+    const stale = !dotCache || dotCache.s !== cam.s || dotCache.t !== t || dotCache.w !== dotW || dotCache.h !== dotH || dotCache.dpr !== dotDpr ||
+      Math.abs(cam.x - dotCache.x) > M - 4 || Math.abs(cam.y - dotCache.y) > M - 4;
+    if (stale) {
+      const cv = (dotCache && dotCache.cv) || document.createElement("canvas");
+      cv.width = Math.round(W * dotDpr); cv.height = Math.round(H * dotDpr);
+      const cc = cv.getContext("2d"); cc.setTransform(dotDpr, 0, 0, dotDpr, M * dotDpr, M * dotDpr);
+      paintDots(cc, -M, -M, dotW + M, dotH + M, t, false);
+      dotCache = { cv, s: cam.s, t, w: dotW, h: dotH, dpr: dotDpr, x: cam.x, y: cam.y };
+    }
+    const snap = v => Math.round(v * dotDpr) / dotDpr;
+    c.drawImage(dotCache.cv, snap(cam.x - dotCache.x) - M, snap(cam.y - dotCache.y) - M, W, H);
+    return;
+  }
+  paintDots(c, 0, 0, dotW, dotH, t, !moving);
 }
 requestAnimationFrame(drawDots);
 
@@ -189,6 +219,7 @@ let camSaveT, camReady = false;
 let camInv = "", camPct = "";
 function applyCam(){
   world.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;
+  camMovedAt = performance.now();
   // Panning keeps the scale: only a zoom has to update the scale variable (it restyles every handle and title).
   const inv = (1 / cam.s).toFixed(4), pct = Math.round(cam.s * 100) + "%";
   if (inv !== camInv) { camInv = inv; world.style.setProperty("--inv", inv); }

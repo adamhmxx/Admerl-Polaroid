@@ -1,0 +1,12 @@
+{
+  "name": "admerl-polaroid",
+  "private": true,
+  "description": "admerl memories: a polaroid photo board",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "stamp": "node scripts/stamp-assets.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}

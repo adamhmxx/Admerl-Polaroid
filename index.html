@@ -972,6 +972,45 @@ function persist(it){
 // changed since then, merged onto the server's current copy. Before, every save wrote the whole item, so a
 // device that was behind (a tab left open, a phone waking up) put old positions and titles back.
 const bases = new Map();
+// Recently deleted things on the online board: kept (with their photo files) for TRASH_DAYS so they can be
+// restored from the Chapter menu, then removed for good the next time someone who can edit opens the board.
+const TRASH_DAYS = 7;
+const trash = new Map();
+function toTrash(id, data){
+  trash.set(id, { ...data, id });
+  if (items.has(id)) { items.delete(id); removeEl(id); selected.delete(id); }
+}
+async function supaSoftDelete(id){
+  if (items.has(id)) return;   // brought back (undo) before this ran
+  const { data: rows, error } = await sb.from("items").select("data").eq("id", id).limit(1);
+  if (error) throw Object.assign(new Error(error.message), { code: "unavailable" });
+  if (!rows || !rows.length || items.has(id)) return;
+  const data = { ...rows[0].data, deletedAt: Date.now() };
+  await supaWrite(sb.from("items").upsert({ id, data, updated_at: new Date().toISOString() }));
+  bases.set(id, data); toTrash(id, data);
+}
+function restoreFromTrash(id){
+  const t = trash.get(id); if (!t || readOnly()) return;
+  const it = { ...t }; delete it.deletedAt;
+  trash.delete(id); tombstones.delete(id);
+  items.set(id, it); render(it); persist(it); refreshMeta();
+  select([id]);
+  const b = bounds(it);
+  zoomToRect({ x: b.x - 60, y: b.y - (it.type === "section" ? 110 : 60), w: b.w + 120, h: b.h + 170 }, 1);
+}
+async function purgeExpiredTrash(){
+  const cutoff = Date.now() - TRASH_DAYS * 864e5;
+  for (const [id, t] of [...trash]) {
+    if (!(t.deletedAt < cutoff)) continue;
+    try {
+      await supaWrite(sb.from("items").delete().eq("id", id));
+      trash.delete(id); bases.delete(id);
+      const used = new Set([...items.values(), ...trash.values()].flatMap(i => [i.storagePath, i.thumbPath]).filter(Boolean));
+      const gone = [t.storagePath, t.thumbPath].filter(p => p && !used.has(p));
+      if (gone.length) await sb.storage.from(SUPA.bucket).remove(gone);
+    } catch (e) { console.warn("trash", e); }
+  }
+}
 function changedFields(local, base){
   const d = {};
   for (const k of new Set([...Object.keys(local), ...Object.keys(base)])) if (canon(local[k]) !== canon(base[k])) d[k] = local[k];
@@ -1015,7 +1054,7 @@ async function supaWrite(q){
 }
 function persistDelete(id){
   if (mode === "db") enqueue(id, () => db.collection("items").doc(id).delete());
-  else if (mode === "supa") { if (canEdit) { bases.delete(id); enqueue(id, () => supaWrite(sb.from("items").delete().eq("id", id))); } }
+  else if (mode === "supa") { if (canEdit) enqueue(id, () => supaSoftDelete(id)); }
   else if (mode === "local") saveLocal();
 }
 function saveTitle(t){
@@ -1173,12 +1212,15 @@ function applyRemoteRow(row){
     if (prev && old) {
       let ch = false;
       for (const k of new Set([...Object.keys(data), ...Object.keys(old)])) {
+        if (k === "deletedAt") continue;   // a delete from elsewhere waits until this device's own save has gone through
         if (canon(prev[k]) === canon(old[k]) && canon(prev[k]) !== canon(data[k])) { if (data[k] === undefined) delete prev[k]; else prev[k] = data[k]; ch = true; }
       }
       if (ch) render(prev);
     }
     return;
   }
+  if (data.deletedAt) { toTrash(row.id, data); return; }
+  trash.delete(row.id);
   const it = { ...data, id: row.id };
   if (prev && canon(clean(prev)) === canon(clean(it))) return;
   items.set(it.id, keepLocal(prev, it)); render(it);
@@ -1187,6 +1229,7 @@ async function supaResync(){
   try {
     const rows = await supaFetchAll();
     const seen = new Set(rows.map(r => r.id));
+    for (const id of [...trash.keys()]) if (!seen.has(id)) trash.delete(id);
     rows.forEach(applyRemoteRow);
     for (const id of [...items.keys()]) if (!seen.has(id) && !busy.has(id) && !pendingIds.has(id) && !items.get(id)._uploading && !items.get(id)._draft && bases.has(id)) { bases.delete(id); items.delete(id); removeEl(id); selected.delete(id); }
     refreshMeta(); renderSelection();
@@ -1280,6 +1323,7 @@ async function initSupabase(){
     setStatus("saved"); applyRole();
     refreshMeta(); renderSelection();
     requestAnimationFrame(() => { if (!restoreCam() || !anyInView()) fitAll(); });
+    if (canEdit) setTimeout(purgeExpiredTrash, 4000);
   } catch (e) {
     clearTimeout(slowT); console.warn(e);
     failOnline();
@@ -1292,7 +1336,7 @@ async function initSupabase(){
       if (p.eventType === "DELETE") {
         const id = p.old && p.old.id;
         if (!id) return;
-        markDeleted(id); bases.delete(id);
+        markDeleted(id); bases.delete(id); trash.delete(id);
         if (busy.has(id) || !items.has(id)) return;
         items.delete(id); removeEl(id); selected.delete(id);
       } else applyRemoteRow(p.new);
@@ -2137,7 +2181,8 @@ function deleteSelected(){
   if (!removed.length) return;
   removed.forEach(it => { markDeleted(it.id); items.delete(it.id); removeEl(it.id); persistDelete(it.id); });
   select([]); refreshMeta();
-  // No notice on success. ⌘/Ctrl+Z restores the last delete; photo files are only removed after 30 s.
+  // No notice on success. ⌘/Ctrl+Z restores the last delete; on the online board, deleted things can also be
+  // restored for a few days from Recently deleted in the Chapter menu.
   if (lastDelete) { clearTimeout(lastDelete.timer); purgeRemoved(lastDelete.removed); }
   // A photo deleted mid-upload can't be brought back (its upload is cancelled).
   lastDelete = { removed: removed.filter(it => !it._uploading), timer: setTimeout(() => { purgeRemoved(removed); lastDelete = null; }, 30000) };
@@ -2147,7 +2192,7 @@ function undoDelete(){
   if (!lastDelete) return false;
   clearTimeout(lastDelete.timer);
   const { removed } = lastDelete; lastDelete = null;
-  removed.forEach(it => tombstones.delete(it.id));
+  removed.forEach(it => { tombstones.delete(it.id); trash.delete(it.id); });
   removed.forEach(it => { items.set(it.id, it); render(it); persist(it); });
   select(removed.map(r => r.id)); refreshMeta();
   return true;
@@ -2156,11 +2201,8 @@ function purgeRemoved(removed){
   if (mode === "db" && assets) {
     const still = new Set([...items.values()].flatMap(i => [i.assetId, i.thumbAssetId]).filter(Boolean));
     removed.forEach(it => [it.assetId, it.thumbAssetId].forEach(a => { if (a && !still.has(a)) assets.delete(a).catch(() => {}); }));
-  } else if (mode === "supa" && canEdit) {
-    const still = new Set([...items.values()].flatMap(i => [i.storagePath, i.thumbPath]).filter(Boolean));
-    const gone = removed.flatMap(it => [it.storagePath, it.thumbPath]).filter(p => p && !still.has(p));
-    if (gone.length) sb.storage.from(SUPA.bucket).remove(gone).catch(() => {});
   }
+  // On the online board, deleted photos keep their files while they're in Recently deleted (see TRASH_DAYS).
 }
 function duplicateSelected(){
   const src = [...selected].map(id => items.get(id)).filter(it => it && !it._uploading);
@@ -2237,6 +2279,21 @@ $("#secBtn").addEventListener("click", e => {
     b.addEventListener("click", () => { closePops(); select([s.id]); zoomToRect({ x: s.x, y: s.y - 50, w: s.w, h: s.h + 50 }); });
     pop.append(b);
   });
+  if (trash.size && !readOnly()) {
+    const h = document.createElement("h4"); h.textContent = "Recently deleted"; pop.append(h);
+    const NAMES = { photo:"Photo", note:"Note", section:"Chapter", stroke:"Pen stroke" };
+    [...trash.values()].sort((a, b) => b.deletedAt - a.deletedAt).forEach(t => {
+      const left = Math.max(0, Math.ceil((t.deletedAt + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+      const b = document.createElement("button"); b.className = "sec-row trash-row";
+      if (t.type === "photo") { const im = document.createElement("img"); im.className = "thumb"; im.alt = ""; im.crossOrigin = "anonymous"; im.src = thumbSrc(t); b.append(im); }
+      const nm = document.createElement("span"); nm.className = "nm";
+      nm.textContent = t.type === "photo" ? (t.caption || "Photo") : t.type === "note" ? "Note: " + (t.text || "") : t.type === "section" ? "Chapter: " + (t.title || "Untitled") : t.type === "deco" ? (t.kind === "pin" ? "Pin" : "Washi tape") : (NAMES[t.type] || "Item");
+      const n = document.createElement("span"); n.className = "n"; n.textContent = `Restore · ${left} day${left === 1 ? "" : "s"} left`;
+      b.append(nm, n); b.setAttribute("aria-label", "Restore " + nm.textContent);
+      b.addEventListener("click", () => { closePops(); restoreFromTrash(t.id); });
+      pop.append(b);
+    });
+  }
   pop.hidden = false; $("#secBtn").setAttribute("aria-expanded", "true");
 });
 document.addEventListener("click", e => { if (!e.target.closest(".dd")) document.querySelectorAll(".ddmenu").forEach(m => m.hidden = true); });

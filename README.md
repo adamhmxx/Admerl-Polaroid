@@ -10,6 +10,7 @@ An infinite canvas for displaying photos as polaroids, grouped into titled chapt
 - Chapters: titled areas you can jump to, play as a slideshow, or download as a PNG
 - Lightbox for full-size viewing, pan and zoom, one-finger pan and two-finger pinch on phones
 - Shared online board: anyone with the link can add and edit, and changes show up live on every device
+- Recently deleted: deleted photos, notes and chapters stay restorable for 7 days (Chapter menu → Recently deleted), then are removed for good, photo files included
 
 ## How it's hosted
 

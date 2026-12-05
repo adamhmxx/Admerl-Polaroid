@@ -362,6 +362,7 @@ body.viewer .item .rot{display:none!important}
 .item.deco.kind-flower .deco-body svg,.item.deco.kind-flower .deco-body img{display:block;width:100%;height:100%;pointer-events:none}
 .item.deco.kind-flower{border-radius:50%}
 .ddmenu .flower-ic{width:22px;height:22px;flex:none;display:block}
+.ctx .ddmenu{max-height:min(56vh,440px);overflow:auto}
 .ddmenu .flower-ic svg,.cbtn .flower-ic svg{width:100%;height:100%;display:block}
 .cbtn .flower-ic{width:20px;height:20px;display:block}
 .deco-menu{left:-4px;right:auto}
@@ -584,7 +585,14 @@ const FLOWER_SHAPES = [
   { key:"sakura",    label:"Sakura" },
   { key:"tulip",     label:"Tulip" },
   { key:"rose",      label:"Rose" },
-  { key:"sunflower", label:"Sunflower" }
+  { key:"sunflower", label:"Sunflower" },
+  { key:"orchid",    label:"Orchid" },
+  { key:"jasmine",   label:"Jasmine" },
+  { key:"frangipani",label:"Frangipani" },
+  { key:"hibiscus",  label:"Hibiscus" },
+  { key:"lily",      label:"Lily" },
+  { key:"lotus",     label:"Lotus" },
+  { key:"hydrangea", label:"Hydrangea" }
 ];
 const FLOWER_COLORS = {
   pink:     { p:"#F7A6C4", c:"#FFE08A", label:"Bubblegum" },
@@ -648,6 +656,44 @@ function flowerSVG(shape, color, uid){
     const seeds = Array.from({ length: 22 }, (_, i) => { const a = i * 2.39996, r = 2.7 * Math.sqrt(i + .6); return `<circle cx="${(50 + r * Math.cos(a)).toFixed(2)}" cy="${(50 + r * Math.sin(a)).toFixed(2)}" r="1.15" fill="#4A2C17" opacity=".45"/>`; }).join("");
     const d = "M50 50 C42 43 40 26 46 15 C48 11 52 11 54 15 C60 26 58 43 50 50Z";
     body = petals(11, d, shade(k.p, -.1), 16.36) + petals(11, d, k.p) + ball(17, "#8A5A35") + seeds;
+  } else if (shape === "orchid") {
+    const sepal = "M50 50 C44 40 42 22 50 11 C58 22 56 40 50 50Z";
+    const left = "M50 52 C38 57 19 53 14 41 C10 30 20 21 32 25 C43 29 49 40 50 52Z";
+    const right = "M50 52 C62 57 81 53 86 41 C90 30 80 21 68 25 C57 29 51 40 50 52Z";
+    const lip = "M50 53 C41 55 36 66 40 75 C43 82 57 82 60 75 C64 66 59 55 50 53Z";
+    body = [0, 128, 232].map(a => piece(sepal, shade(k.p, -.07), `rotate(${a} 50 50)`)).join("") +
+      piece(left, k.p) + piece(right, k.p) + piece(lip, shade(k.p, -.3)) +
+      ball(3.6, k.c, 50, 63) + ball(5.5, "#FFFDF7", 50, 50);
+  } else if (shape === "jasmine") {
+    body = petals(6, "M50 50 C40 44 36 27 42 16 C46 10 54 10 58 16 C64 27 60 44 50 50Z", k.p, 8) +
+      ball(6.5, shade(k.p, -.1)) + ball(3, k.c);
+  } else if (shape === "frangipani") {
+    // Kamboja: five long petals that overlap like a pinwheel, with a warm yellow heart.
+    const d = "M50 50 C42 49 33 42 31 31 C29 18 40 7 52 9 C61 11 64 21 60 32 C57 40 54 46 50 50Z";
+    body = petals(5, d, k.p, 0) + ball(10, shade(k.c, .25)) + ball(6.5, k.c);
+  } else if (shape === "hibiscus") {
+    const d = "M50 52 C34 50 20 39 22 25 C24 11 43 7 51 15 C59 7 77 12 76 27 C75 41 63 50 50 52Z";
+    body = petals(5, d, k.p) + ball(10, shade(k.p, -.32)) +
+      piece("M48 47 L69 22 L73 25 L52 51Z", k.c) + ball(3.4, k.c, 72, 21) + ball(2.6, k.c, 66, 17) + ball(2.6, k.c, 76, 27);
+  } else if (shape === "lily") {
+    const d = "M50 50 C41 40 40 22 50 6 C60 22 59 40 50 50Z";
+    const stamens = ring(6, `<g transform="rotate(ROT 50 50)"><path d="M50 50 L50 30" stroke="#7DBE8A" stroke-width="1.4" stroke-linecap="round"/></g>`, 30) +
+      ring(6, piece("M50 31 a2.6 2.6 0 1 0 .01 0Z", "#C46A3A", "rotate(ROT 50 50)"), 30);
+    body = petals(3, d, shade(k.p, -.08), 60) + petals(3, d, k.p) + stamens + ball(4.5, "#9BD39F");
+  } else if (shape === "lotus") {
+    const pad = "M12 80 C12 70 88 70 88 80 C88 90 12 90 12 80Z";
+    const d = "M50 74 C40 62 40 38 50 18 C60 38 60 62 50 74Z";
+    body = piece(pad, "#8FD9A8") +
+      [-62, 62].map(a => piece(d, shade(k.p, -.1), `rotate(${a} 50 74)`)).join("") +
+      [-32, 32].map(a => piece(d, shade(k.p, -.04), `rotate(${a} 50 74)`)).join("") +
+      piece(d, k.p) + ball(4, k.c, 50, 66);
+  } else if (shape === "hydrangea") {
+    const fl = [[50, 50], [50, 32], [66, 41], [66, 59], [50, 68], [34, 59], [34, 41], [63, 24], [37, 24], [79, 50], [21, 50], [63, 76], [37, 76]];
+    const pet = "M0 0 C-7 -4 -8 -12 0 -14 C8 -12 7 -4 0 0Z";
+    body = ball(33, shade(k.p, -.14)) + fl.slice().reverse().map(([x, y], i) => {
+      const f = i % 3 === 0 ? shade(k.p, .14) : i % 3 === 1 ? k.p : shade(k.p, -.06), r = (i * 23) % 90;
+      return [0, 90, 180, 270].map(a => piece(pet, f, `translate(${x} ${y}) rotate(${a + r})`)).join("") + ball(1.9, k.c, x, y);
+    }).join("");
   } else { // blossom
     body = petals(5, "M50 51 C35 47 27 33 31 22 C35 12 65 12 69 22 C73 33 65 47 50 51Z", k.p) + ball(11.5, k.c);
   }

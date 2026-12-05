@@ -170,22 +170,18 @@ function flowerURL(shape, color){
   }));
   return flowerCache.get(key);
 }
-// The empty board's picture: a little clay photo (pastel frame, sky, hills and sun) with a flower pin on top,
-// in the flower pins' colors.
+// The empty board's picture: a little clay 3D image (sky, hills and sun) in the flower pins' pastel colors.
 function photoIconSVG(uid){
   const id = "p" + uid, C = FLOWER_COLORS;
   const grad = (n, a, b) => `<linearGradient id="${id}${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
   const part = inner => `<g filter="url(#${id}k)">${inner}</g>`;
-  const pin = flowerSVG("blossom", "butter", id + "f").replace('<svg viewBox="0 0 100 100"', '<svg x="58" y="2" width="30" height="30" viewBox="0 0 100 100"');
-  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" data-drawn="1" aria-hidden="true"><defs>${clayFilter(id)}` +
-    grad("f", shade(C.pink.p, .14), shade(C.pink.p, -.08)) + grad("s", shade(C.sky.p, .28), C.sky.p) +
-    grad("h", C.mint.p, shade(C.mint.p, -.14)) + grad("h2", shade(C.mint.p, .16), C.mint.p) +
-    `<clipPath id="${id}c"><rect x="22" y="23" width="56" height="42" rx="7"/></clipPath></defs>` +
-    part(`<rect x="12" y="13" width="76" height="74" rx="14" fill="url(#${id}f)"/>`) +
-    part(`<rect x="22" y="23" width="56" height="42" rx="7" fill="url(#${id}s)"/>`) +
+  return `<svg viewBox="4 10 92 80" xmlns="http://www.w3.org/2000/svg" data-drawn="1" aria-hidden="true"><defs>${clayFilter(id)}` +
+    grad("s", shade(C.sky.p, .3), C.sky.p) + grad("h", C.mint.p, shade(C.mint.p, -.14)) + grad("h2", shade(C.mint.p, .16), C.mint.p) +
+    `<clipPath id="${id}c"><rect x="10" y="16" width="80" height="68" rx="14"/></clipPath></defs>` +
+    part(`<rect x="10" y="16" width="80" height="68" rx="14" fill="url(#${id}s)"/>`) +
     `<g clip-path="url(#${id}c)">` +
-      part(`<path d="M18 62 C28 46 38 44 48 54 C56 46 68 43 82 58 L82 70 L18 70Z" fill="url(#${id}h)"/>`) +
-      part(`<path d="M18 70 C30 56 44 56 58 66 L58 72 L18 72Z" fill="url(#${id}h2)"/>`) +
+      part(`<path d="M4 70 C20 48 34 46 48 60 C58 50 72 46 96 64 L96 92 L4 92Z" fill="url(#${id}h)"/>`) +
+      part(`<path d="M4 82 C22 64 40 64 60 78 L60 92 L4 92Z" fill="url(#${id}h2)"/>`) +
     `</g>` +
-    part(`<circle cx="38" cy="36" r="6.5" fill="${C.butter.p}"/>`) + pin + `</svg>`;
+    part(`<circle cx="34" cy="38" r="9" fill="${C.butter.p}"/>`) + `</svg>`;
 }

@@ -4,23 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>admerl memories</title>
-<script>
-(function(){
-  function wibHour(){ return (new Date().getUTCHours() + 7) % 24; }
-  function apply(){
-    var h = wibHour(), t = (h >= 18 || h < 6) ? "dark" : "light";
-    if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
-  }
-  apply();
-  // Check again every minute and whenever the page comes back into view.
-  setInterval(apply, 60000);
-  document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "visible") apply(); });
-})();
-</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Geist:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=5509fa84cd">
+<link rel="stylesheet" href="styles.css?v=775bd63a14">
 </head>
 <body>
 <div id="viewport" class="tool-select" aria-label="Photo canvas">
@@ -142,7 +129,7 @@
 <input type="file" id="camFile" accept="image/*" capture="environment" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="flowers.js?v=49d29479dc"></script>
-<script src="app.js?v=187980063d"></script>
+<script src="flowers.js?v=970fe615a3"></script>
+<script src="app.js?v=2ee7633615"></script>
 </body>
 </html>

@@ -104,7 +104,7 @@ function childrenOf(sid){
 // the dots around the pointer light up more than the rest.
 const dotsCv = document.getElementById("dots"), dctx = dotsCv.getContext("2d");
 let dotW = 0, dotH = 0, dotDpr = 1;
-const dotPal = { light: { base: [168,162,158], hot: [87,83,78] }, dark: { base: [113,113,122], hot: [228,228,231] } };
+const dotPal = { base: [168,162,158], hot: [87,83,78] };
 const glow = { x: -1e4, y: -1e4, on: 0, target: 0 };
 function sizeDots(){
   dotDpr = Math.min(2, devicePixelRatio || 1);
@@ -123,15 +123,14 @@ function drawDots(now){
   if (!$("#lb").hidden) return;   // hidden behind the photo viewer
   if (!dotW) sizeDots();
   glow.on += (glow.target - glow.on) * 0.12;
-  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   // Save battery: redraw right away when the view or the pointer glow changes, otherwise the slow wave only needs ~30 fps.
   // With reduced motion the wave stands still and the grid redraws only when something changes.
   const still = dotStillMq.matches;
-  const key = `${cam.x},${cam.y},${cam.s},${dotW},${dotH},${theme},${Math.round(glow.x)},${Math.round(glow.y)},${glow.on.toFixed(3)}`;
+  const key = `${cam.x},${cam.y},${cam.s},${dotW},${dotH},${Math.round(glow.x)},${Math.round(glow.y)},${glow.on.toFixed(3)}`;
   if (key === dotKey && (still || now - dotLast < 33)) return;
   dotKey = key; dotLast = now;
   const t = still ? 0 : now / 1000;
-  const pal = dotPal[theme];
+  const pal = dotPal;
   let g = 24 * cam.s; while (g < 12) g *= 4;
   const ox = ((cam.x % g) + g) % g + g / 2 - g, oy = ((cam.y % g) + g) % g + g / 2 - g;
   const c = dctx; c.setTransform(dotDpr, 0, 0, dotDpr, 0, 0); c.clearRect(0, 0, dotW, dotH);

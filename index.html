@@ -363,10 +363,10 @@ body.viewer .item .rot{display:none!important}
 .item.deco.kind-flower .deco-body{width:var(--w);height:var(--w)}
 .item.deco.kind-flower .deco-body svg,.item.deco.kind-flower .deco-body img{display:block;width:100%;height:100%;pointer-events:none}
 .item.deco.kind-flower{border-radius:50%}
-.ddmenu .flower-ic{width:22px;height:22px;flex:none;display:block}
+.cbtn .flower-ic{width:24px;height:24px;flex:none;display:block;font-style:normal}
+.ddmenu .flower-ic{width:30px;height:30px;margin:-4px -2px -4px -4px}
+.flower-ic img{width:100%;height:100%;display:block}
 .ctx .ddmenu{max-height:min(56vh,440px);overflow:auto}
-.ddmenu .flower-ic svg,.cbtn .flower-ic svg{width:100%;height:100%;display:block}
-.cbtn .flower-ic{width:20px;height:20px;display:block}
 .deco-menu{left:-4px;right:auto}
 
 /* Icon line-draw on hover: each stroke is drawn from one end to the other */
@@ -471,12 +471,11 @@ button svg .draw{stroke-dasharray:1 1;stroke-dashoffset:0}
   </button>
   <span class="dd deco-wrap">
     <button class="tbtn" id="decoBtn" data-tip="Decorations" aria-label="Add decoration" aria-haspopup="menu" aria-expanded="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5l16-3.4 1 4.8-16 3.4z"/><circle cx="17" cy="17.5" r="2.5"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><circle cx="12" cy="12" r="2.4"/></svg>
     </button>
     <div class="panel ddmenu add-menu deco-menu" id="decoMenu" role="menu" hidden>
       <button class="dditem" id="addTape" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5l16-3.4 1 4.8-16 3.4z"/></svg><span class="nm">Washi tape</span></button>
-      <button class="dditem" id="addPin" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M12 12v8"/></svg><span class="nm">Pin</span></button>
-      <button class="dditem" id="addFlower" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.6"/><path d="M12 9.4C10 6.5 10.6 3.5 12 3.5s2 3 0 5.9M14.6 12c2.9-2 5.9-1.4 5.9 0s-3 2-5.9 0M12 14.6c2 2.9 1.4 5.9 0 5.9s-2-3 0-5.9M9.4 12c-2.9 2-5.9 1.4-5.9 0s3-2 5.9 0"/></svg><span class="nm">Flower pin</span></button>
+      <button class="dditem" id="addFlower" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><circle cx="12" cy="12" r="2.4"/></svg><span class="nm">Flower pin</span></button>
     </div>
   </span>
   <button class="tbtn" data-tool="section" aria-pressed="false" data-tip="Chapter" aria-label="Chapter (S)">
@@ -1147,7 +1146,7 @@ async function supaSoftDelete(id){
   const { data: rows, error } = await sb.from("items").select("data").eq("id", id).limit(1);
   if (error) throw Object.assign(new Error(error.message), { code: "unavailable" });
   if (!rows || !rows.length || items.has(id)) return;
-  const data = { ...rows[0].data, deletedAt: Date.now() };
+  const data = { ...rows[0].data, deletedAt: Date.now(), rev: nextRev(rows[0].data) };
   await supaWrite(sb.from("items").upsert({ id, data, updated_at: new Date().toISOString() }));
   bases.set(id, data); toTrash(id, data);
 }
@@ -1173,9 +1172,12 @@ async function purgeExpiredTrash(){
     } catch (e) { console.warn("trash", e); }
   }
 }
+// Every save stamps a revision that only goes up. A page still running an older version of the site writes
+// back its whole (possibly old) copy without raising it; such a copy is recognised and the newer one restored.
+const nextRev = server => Math.max(Date.now(), ((server && server.rev) || 0) + 1);
 function changedFields(local, base){
   const d = {};
-  for (const k of new Set([...Object.keys(local), ...Object.keys(base)])) if (canon(local[k]) !== canon(base[k])) d[k] = local[k];
+  for (const k of new Set([...Object.keys(local), ...Object.keys(base)])) if (k !== "rev" && canon(local[k]) !== canon(base[k])) d[k] = local[k];
   return d;
 }
 async function supaSave(id){
@@ -1196,9 +1198,11 @@ async function supaSave(id){
     }
     data = { ...rows[0].data };
     for (const k in diff) { if (diff[k] === undefined) delete data[k]; else data[k] = diff[k]; }
-  }
+    data.rev = nextRev(rows[0].data);
+  } else data = { ...local, rev: nextRev(null) };
   await supaWrite(sb.from("items").upsert({ id, data, updated_at: new Date().toISOString() }));
   bases.set(id, data);
+  if (items.get(id)) items.get(id).rev = data.rev;
   // Take in what others changed meanwhile, for fields this device hasn't changed since this save began.
   const cur = items.get(id);
   if (cur && diff) {
@@ -1365,9 +1369,24 @@ function keepLocal(prev, it){
   if (prev._url && prev.assetId === it.assetId) it._url = prev._url;
   return it;
 }
+// An outdated page wrote back an older copy: keep the newer one and put it back on the server.
+async function supaReassert(id){
+  const base = bases.get(id); if (!base) return;
+  const { data: rows, error } = await sb.from("items").select("data").eq("id", id).limit(1);
+  if (error) throw Object.assign(new Error(error.message), { code: "unavailable" });
+  const cur = rows && rows[0] && rows[0].data;
+  if (!cur || (typeof cur.rev === "number" && cur.rev >= (base.rev || 0))) return;   // deleted, or already newer
+  const data = { ...base, rev: nextRev(base) };
+  await supaWrite(sb.from("items").upsert({ id, data, updated_at: new Date().toISOString() }));
+  bases.set(id, data);
+}
 function applyRemoteRow(row){
   if (!row || !row.id) return;
   const data = row.data || {}, old = bases.get(row.id), prev = items.get(row.id);
+  if (mode === "supa" && canEdit && old && typeof old.rev === "number" && !(data.rev >= old.rev)) {
+    enqueue(row.id, () => supaReassert(row.id));
+    return;
+  }
   bases.set(row.id, data);
   if (busy.has(row.id) || pendingIds.has(row.id)) {
     // This device is changing the item right now: take others' changes only for fields it hasn't touched.
@@ -1513,27 +1532,34 @@ async function initSupabase(){
   // Until that's done, a drag pans instead of moving things, so nothing is changed from an out-of-date copy.
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-    if (newVersion && !uploadsLeft() && !pending) { location.reload(); return; }
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); reloadIfAway(); return; }
     catchUp(Date.now() - hiddenAt > 2000);
     checkVersion();
   });
   addEventListener("online", () => catchUp(true));
   // A dropped live connection doesn't always say so; check in regularly while the board is on screen.
   setInterval(() => { if (document.visibilityState === "visible" && !syncing) supaResync(); }, 45000);
-  setInterval(checkVersion, 300000);
+  setInterval(() => { if (document.visibilityState === "hidden") reloadIfAway(); else checkVersion(); }, 300000);
   checkVersion();
 }
 let syncing = false;
 async function catchUp(lock){
-  if (lock) { syncing = true; setStatus("slow", "Syncing…"); }
+  // Only show "Syncing…" if catching up takes a while, so a quick check doesn't flash a badge.
+  let badge = null;
+  if (lock) { syncing = true; badge = setTimeout(() => setStatus("slow", "Syncing…"), 1200); }
   try { await supaResync(); } finally {
-    if (lock) { syncing = false; if ($("#status").dataset.s === "slow") setStatus(pending ? "saving" : "saved"); }
+    if (lock) { clearTimeout(badge); syncing = false; if ($("#status").dataset.s === "slow") setStatus(pending ? "saving" : "saved"); }
   }
 }
-// A tab left open keeps running the page it loaded. When the site has been updated, reload into the new
-// version the next time the tab comes back (or offer it now), so old code can't keep editing the board.
+// A tab left open keeps running the page it loaded. When the site has been updated, the tab reloads into the
+// new version while it's in the background (never in front of you, so nothing flickers), or offers a reload.
 let pageTag = null, newVersion = false;
+async function reloadIfAway(){
+  await checkVersion();
+  setTimeout(() => {
+    if (newVersion && document.visibilityState === "hidden" && !uploadsLeft() && !pending && !gesture) location.reload();
+  }, 1500);
+}
 async function checkVersion(){
   try {
     const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
@@ -1542,7 +1568,8 @@ async function checkVersion(){
     if (pageTag === null) { pageTag = tag; return; }
     if (tag !== pageTag && !newVersion) {
       newVersion = true;
-      toast("This board has been updated.", { action: "Reload", duration: 20000, onAction: () => { if (!uploadsLeft()) location.reload(); } });
+      if (document.visibilityState === "visible") toast("A new version of the board is ready.", { action: "Reload", duration: 8000, onAction: () => { if (!uploadsLeft()) location.reload(); } });
+      else reloadIfAway();
     }
   } catch {}
 }
@@ -2309,10 +2336,11 @@ function buildCtx(){
         btn(ICON.trash, "Delete", deleteSelected, "cbtn danger"));
     } else if (it.type === "deco" && it.kind === "flower") {
       const curShape = FLOWER_SHAPES.find(f => f.key === it.shape) || FLOWER_SHAPES[0];
-      const ic = (shape, uidSuffix) => `<i class="flower-ic">${flowerSVG(shape, it.color, "ic" + shape + uidSuffix)}</i>`;
+      // Crisp pictures of the actual clay flowers (filled in once ready) instead of tiny live drawings.
+      const ic = shape => `<i class="flower-ic" data-shape="${shape}"></i>`;
       ctxEl.append(
-        menuDropdown({ trigHtml: ic(curShape.key, "t") + `<span>${curShape.label}</span>`, label: "Flower: " + curShape.label, current: curShape.key,
-          options: FLOWER_SHAPES.map(f => ({ key: f.key, label: f.label, icon: ic(f.key, "m") })), onPick: k => update(x => x.shape = k) }),
+        menuDropdown({ trigHtml: ic(curShape.key) + `<span>${curShape.label}</span>`, label: "Flower: " + curShape.label, current: curShape.key,
+          options: FLOWER_SHAPES.map(f => ({ key: f.key, label: f.label, icon: ic(f.key) })), onPick: k => update(x => x.shape = k) }),
         sep(),
         ...Object.entries(FLOWER_COLORS).map(([k, c]) => {
           const b = btn(`<span style="background:${c.p}"></span>`, c.label, () => update(x => x.color = k), "swatch", it.color === k);
@@ -2322,6 +2350,9 @@ function buildCtx(){
         sep(),
         btn(ICON.front, "To front", () => update(x => x.z = ++maxZ)),
         btn(ICON.trash, "Delete", deleteSelected, "cbtn danger"));
+      ctxEl.querySelectorAll(".flower-ic[data-shape]").forEach(el => flowerURL(el.dataset.shape, it.color).then(u => {
+        const im = document.createElement("img"); im.alt = ""; im.src = u; el.replaceChildren(im);
+      }));
     } else if (it.type === "deco") {
       const pal = it.kind === "pin" ? PIN_COLORS : TAPE_COLORS;
       const cur = pal[it.color] ? it.color : Object.keys(pal)[0];
@@ -2457,7 +2488,6 @@ function addDeco(kind){
   setTool("select"); select([it.id]);
 }
 $("#addTape").addEventListener("click", e => { e.stopPropagation(); addDeco("tape"); });
-$("#addPin").addEventListener("click", e => { e.stopPropagation(); addDeco("pin"); });
 $("#addFlower").addEventListener("click", e => { e.stopPropagation(); addDeco("flower"); });
 function closeAddMenu(){ $("#addMenu").hidden = true; $("#addPhotoBtn").setAttribute("aria-expanded", "false"); }
 function toggleAddMenu(){

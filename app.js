@@ -4,6 +4,7 @@ const $ = s => document.querySelector(s);
 const vp = $("#viewport"), world = $("#world");
 const secLayer = $("#layer-sections"), itemLayer = $("#layer-items");
 const marqueeEl = $("#marquee"), ctxEl = $("#ctx");
+$("#emptyIcon").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(photoIconSVG("e"));
 
 /* ---------------- state ---------------- */
 const cam = { x: 0, y: 0, s: 1 };

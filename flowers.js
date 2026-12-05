@@ -53,6 +53,19 @@ function placePath(d, tf){
   }
   return outp.join(" ");
 }
+// The soft clay light used by every piece: a blurred copy of its outline as a height map gives rounded edges
+// (diffuse light) and a gentle sheen (specular light).
+const clayFilter = id => `<filter id="${id}k" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3.4" result="h"/>
+      <feDiffuseLighting in="h" surfaceScale="3" diffuseConstant="1" lighting-color="#ffffff" result="d"><feDistantLight azimuth="225" elevation="58"/></feDiffuseLighting>
+      <feSpecularLighting in="h" surfaceScale="3" specularConstant=".42" specularExponent="9" lighting-color="#ffffff" result="s"><feDistantLight azimuth="225" elevation="64"/></feSpecularLighting>
+      <feComposite in="d" in2="SourceAlpha" operator="in" result="d2"/>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+      <feComposite in="SourceGraphic" in2="d2" operator="arithmetic" k1=".46" k2=".6" result="lit"/>
+      <feColorMatrix in="lit" type="saturate" values="1.04" result="sat"/>
+      <feComposite in="sat" in2="s2" operator="arithmetic" k2="1" k3=".38" result="o"/>
+      <feComposite in="o" in2="SourceAlpha" operator="in"/>
+    </filter>`;
 function flowerSVG(shape, color, uid){
   const k = flowerColors(color), id = "f" + String(uid).replace(/[^\w-]/g, "");
   // Each piece is lit on its own: a blurred copy of its outline acts as a height map, so edges curve away
@@ -65,17 +78,7 @@ function flowerSVG(shape, color, uid){
     <radialGradient id="${id}ge" gradientUnits="userSpaceOnUse" cx="34" cy="28" r="82"><stop offset="0" stop-color="${k.p}"/><stop offset=".42" stop-color="${shade(k.p, -.2)}"/><stop offset="1" stop-color="${shade(k.p, -.4)}"/></radialGradient>
     <radialGradient id="${id}gl" gradientUnits="userSpaceOnUse" cx="34" cy="28" r="82"><stop offset="0" stop-color="${shade(k.p, .4)}"/><stop offset=".42" stop-color="${shade(k.p, .14)}"/><stop offset="1" stop-color="${k.p}"/></radialGradient>
     <radialGradient id="${id}b" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="${k.cl}"/><stop offset=".5" stop-color="${k.c}"/><stop offset="1" stop-color="${k.cd}"/></radialGradient>
-    <filter id="${id}k" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="3.4" result="h"/>
-      <feDiffuseLighting in="h" surfaceScale="3" diffuseConstant="1" lighting-color="#ffffff" result="d"><feDistantLight azimuth="225" elevation="58"/></feDiffuseLighting>
-      <feSpecularLighting in="h" surfaceScale="3" specularConstant=".42" specularExponent="9" lighting-color="#ffffff" result="s"><feDistantLight azimuth="225" elevation="64"/></feSpecularLighting>
-      <feComposite in="d" in2="SourceAlpha" operator="in" result="d2"/>
-      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
-      <feComposite in="SourceGraphic" in2="d2" operator="arithmetic" k1=".46" k2=".6" result="lit"/>
-      <feColorMatrix in="lit" type="saturate" values="1.04" result="sat"/>
-      <feComposite in="sat" in2="s2" operator="arithmetic" k2="1" k3=".38" result="o"/>
-      <feComposite in="o" in2="SourceAlpha" operator="in"/>
-    </filter>
+    ${clayFilter(id)}
   </defs>`;
   const ring = (n, el, off = 0) => Array.from({ length: n }, (_, i) => el.replace(/ROT/g, (off + i * 360 / n).toFixed(2))).join("");
   const tone = f => ({ [k.p]: `url(#${id}g)`, PD: `url(#${id}gd)`, PE: `url(#${id}ge)`, PL: `url(#${id}gl)` })[f] || f;
@@ -166,4 +169,23 @@ function flowerURL(shape, color){
     im.src = src;
   }));
   return flowerCache.get(key);
+}
+// The empty board's picture: a little clay photo (pastel frame, sky, hills and sun) with a flower pin on top,
+// in the flower pins' colors.
+function photoIconSVG(uid){
+  const id = "p" + uid, C = FLOWER_COLORS;
+  const grad = (n, a, b) => `<linearGradient id="${id}${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+  const part = inner => `<g filter="url(#${id}k)">${inner}</g>`;
+  const pin = flowerSVG("blossom", "butter", id + "f").replace('<svg viewBox="0 0 100 100"', '<svg x="58" y="2" width="30" height="30" viewBox="0 0 100 100"');
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" data-drawn="1" aria-hidden="true"><defs>${clayFilter(id)}` +
+    grad("f", shade(C.pink.p, .14), shade(C.pink.p, -.08)) + grad("s", shade(C.sky.p, .28), C.sky.p) +
+    grad("h", C.mint.p, shade(C.mint.p, -.14)) + grad("h2", shade(C.mint.p, .16), C.mint.p) +
+    `<clipPath id="${id}c"><rect x="22" y="23" width="56" height="42" rx="7"/></clipPath></defs>` +
+    part(`<rect x="12" y="13" width="76" height="74" rx="14" fill="url(#${id}f)"/>`) +
+    part(`<rect x="22" y="23" width="56" height="42" rx="7" fill="url(#${id}s)"/>`) +
+    `<g clip-path="url(#${id}c)">` +
+      part(`<path d="M18 62 C28 46 38 44 48 54 C56 46 68 43 82 58 L82 70 L18 70Z" fill="url(#${id}h)"/>`) +
+      part(`<path d="M18 70 C30 56 44 56 58 66 L58 72 L18 72Z" fill="url(#${id}h2)"/>`) +
+    `</g>` +
+    part(`<circle cx="38" cy="36" r="6.5" fill="${C.butter.p}"/>`) + pin + `</svg>`;
 }

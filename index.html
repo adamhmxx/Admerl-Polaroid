@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Geist:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=28164368e7">
+<link rel="stylesheet" href="styles.css?v=5509fa84cd">
 </head>
 <body>
 <div id="viewport" class="tool-select" aria-label="Photo canvas">
@@ -99,7 +99,7 @@
   <span class="dd add-wrap">
     <button class="tbtn primary" id="addPhotoBtn" aria-label="Add photo (P)" aria-haspopup="menu" aria-expanded="false">
       <span class="lbl">Add photo</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     </button>
     <div class="panel ddmenu add-menu" id="addMenu" role="menu" hidden>
       <button class="dditem" id="addCamera" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.6-2.2h5.2L16.2 7h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></svg><span class="nm">Take photo</span></button>
@@ -112,7 +112,7 @@
 <div class="panel ctx hide" id="ctx" role="toolbar" aria-label="Item options"></div>
 
 <div class="panel empty-card" id="empty" hidden>
-  <svg class="empty-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>
+  <img class="empty-icon" id="emptyIcon" alt="" aria-hidden="true">
   <h2 id="emptyTitle">Loading board…</h2>
   <p id="emptyText">Loading your photos.</p>
   <div class="row" id="emptyActions" hidden>
@@ -142,7 +142,7 @@
 <input type="file" id="camFile" accept="image/*" capture="environment" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="flowers.js?v=56b1a04de4"></script>
-<script src="app.js?v=10edbaaa16"></script>
+<script src="flowers.js?v=49d29479dc"></script>
+<script src="app.js?v=187980063d"></script>
 </body>
 </html>

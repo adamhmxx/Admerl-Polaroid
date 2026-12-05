@@ -136,7 +136,7 @@ button{cursor:pointer}
 .tbtn:hover{background:var(--hover)}
 .tbtn[aria-pressed="true"]{background:#FAFAF9;color:var(--ink)}
 .tbtn svg{width:19px;height:19px}
-.tbtn.primary{width:auto;height:40px;padding:0 16px 0 20px;display:flex;gap:8px;border-radius:var(--r-md);font-weight:500;font-size:14px;line-height:1.4;background:linear-gradient(180deg,rgba(0,0,0,.7) 0%,rgba(0,0,0,0) 100%),#1E1E1E;border:1px solid #1E1E1E;color:#FFFFFF;margin-left:4px}
+.tbtn.primary{width:auto;height:40px;padding:0 16px 0 20px;display:flex;gap:8px;white-space:nowrap;border-radius:var(--r-md);font-weight:500;font-size:14px;line-height:1.4;background:linear-gradient(180deg,rgba(0,0,0,.7) 0%,rgba(0,0,0,0) 100%),#1E1E1E;border:1px solid #1E1E1E;color:#FFFFFF;margin-left:4px}
 .tbtn.primary:hover{background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,0) 100%),#2E2E2E}
 .sep{width:1px;height:22px;background:var(--line);margin:0 5px}
 [data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;
@@ -182,7 +182,7 @@ button{cursor:pointer}
 .ctx .label{font-size:12px;color:var(--muted);padding:0 8px 0 6px;white-space:nowrap}
 
 .empty-card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px, calc(100vw - 32px));padding:28px 24px;text-align:center;z-index:15;display:flex;flex-direction:column;align-items:center}
-.empty-card .empty-icon{width:32px;height:32px;color:var(--muted);margin:0 auto 14px;display:block}
+.empty-card .empty-icon{width:72px;height:72px;margin:-6px auto 10px;display:block}
 .empty-card h2{margin:0 0 6px;font-size:17px;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 .empty-card p{margin:0 0 18px;color:var(--muted);line-height:1.5;font-size:13.5px}
 .empty-card .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
@@ -202,8 +202,11 @@ button{cursor:pointer}
 
 @media (max-width:640px){
   .zoom .zbtn.zstep{display:none}
-  .tbtn.primary .lbl{display:none}
-  .tbtn.primary{padding:0 11px;width:40px;justify-content:center}
+  .tbtn.primary{padding:0 12px 0 14px}
+}
+@media (max-width:400px){
+  .toolbar .tbtn:not(.primary){width:36px}
+  .toolbar .sep{margin:0 3px}
 
   .pill-btn .lbl{display:none}
   .toast{bottom:calc(132px + env(safe-area-inset-bottom,0px))}

@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>admerl memories</title>
 <script>
 (function(){
@@ -2054,9 +2054,14 @@ function endPointer(e){
 addEventListener("pointerup", endPointer);
 addEventListener("pointercancel", endPointer);
 
-vp.addEventListener("wheel", e => {
+// Wheel and trackpad pinch anywhere on the page move or zoom the board. Listening on the canvas only let a
+// pinch over the top buttons or logo zoom the whole web page instead, cutting off its edges.
+addEventListener("wheel", e => {
+  const zoomGesture = e.ctrlKey || e.metaKey;
+  if (!$("#lb").hidden || show.on) { if (zoomGesture) e.preventDefault(); return; }
+  if (!zoomGesture && e.target.closest && e.target.closest(".popover, .ddmenu")) return;   // let menus scroll
   e.preventDefault();
-  if (e.ctrlKey || e.metaKey) {
+  if (zoomGesture) {
     const d = clamp(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, -60, 60);
     zoomAt(e.clientX, e.clientY, cam.s * Math.exp(-d * 0.01));
   } else {

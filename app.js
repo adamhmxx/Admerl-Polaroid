@@ -2220,6 +2220,16 @@ async function downloadChapter(sid){
   }
 }
 
+// Button hover: the hover color grows as a circle from where the pointer came in (see styles.css).
+const HOVER_SEL = ".tbtn,.zbtn,#zoomPct,.cbtn,.swatch,.dditem,.sec-row,.pill-btn,.btn,.round-btn,.auth-btn,.toast button";
+document.addEventListener("pointerover", e => {
+  if (e.pointerType !== "mouse" || !e.target.closest) return;
+  const el = e.target.closest(HOVER_SEL);
+  if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return;   // still inside the same button
+  const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  el.style.setProperty("--hx", x.toFixed(1) + "px"); el.style.setProperty("--hy", y.toFixed(1) + "px");
+  el.style.setProperty("--hmax", Math.ceil(Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) + 2) + "px");
+});
 function prepIcons(root){
   root.querySelectorAll("button svg").forEach(svg => {
     if (svg.dataset.drawn) return;

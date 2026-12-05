@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const vp = $("#viewport"), world = $("#world");
 const secLayer = $("#layer-sections"), itemLayer = $("#layer-items");
-const marqueeEl = $("#marquee"), ctxEl = $("#ctx");
+const marqueeEl = $("#marquee"), ctxEl = $("#ctx"), lbEl = $("#lb"), zoomPctEl = $("#zoomPct");
 $("#emptyIcon").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(photoIconSVG("e"));
 
 /* ---------------- state ---------------- */
@@ -82,12 +82,25 @@ function clean(it){
 const HANDLES = ["tl","tr","bl","br"].map(c => `<div class="handle ${c}" data-c="${c}"></div>`).join("");
 // Rotate zones on the four corners (desktop), each with a small rotate arrow.
 const ROT_ZONES = ["tl","tr","bl","br"].map(c => `<div class="rot ${c}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5v4h-4"/></svg></div>`).join("");
+// Resize handles and rotate zones are only shown on an item under the pointer or a picked one, so they are
+// added to an item the first time it needs them. Kept on every item, they made each zoom restyle thousands
+// of hidden elements.
+function addGrips(el){
+  if (!el || el._grips) return;
+  el._grips = true;
+  if (el.classList.contains("polaroid") || el.classList.contains("deco")) el.insertAdjacentHTML("afterbegin", ROT_ZONES);
+  if (!el.classList.contains("stroke")) el.insertAdjacentHTML("beforeend", HANDLES);
+}
+// An item's size on the board. Measuring forces the browser to lay out the page, so the size is kept on the
+// element until the item is drawn again (render) or the fonts change.
 function bounds(it){
   if (it.type === "section") return { x: it.x, y: it.y, w: it.w, h: it.h };
   const el = els.get(it.id);
-  const w = el ? el.offsetWidth : it.w, h = el ? el.offsetHeight : it.w * 1.2;
-  return { x: it.x, y: it.y, w, h };
+  if (!el) return { x: it.x, y: it.y, w: it.w, h: it.w * 1.2 };
+  if (!el._size) el._size = [el.offsetWidth, el.offsetHeight];
+  return { x: it.x, y: it.y, w: el._size[0], h: el._size[1] };
 }
+if (document.fonts) document.fonts.addEventListener("loadingdone", () => { for (const el of els.values()) el._size = null; });
 function childrenOf(sid){
   const s = items.get(sid); const out = [];
   if (!s) return out;
@@ -113,14 +126,15 @@ function sizeDots(){
 }
 vp.addEventListener("pointermove", e => { glow.x = e.clientX; glow.y = e.clientY; glow.target = 1; });
 vp.addEventListener("pointerdown", e => { glow.x = e.clientX; glow.y = e.clientY; glow.target = 1; });
+vp.addEventListener("pointerover", e => { if (e.pointerType === "mouse" && e.target.closest) addGrips(e.target.closest(".item, .section")); });
 vp.addEventListener("pointerleave", () => { glow.target = 0; });
 addEventListener("pointerup", e => { if (e.pointerType === "touch") glow.target = 0; });
 addEventListener("resize", () => { sizeDots(); });
 const dotStillMq = matchMedia("(prefers-reduced-motion: reduce)");
-let dotKey = "", dotLast = 0;
+let dotKey = "", dotLast = 0, waveW = new Float64Array(0);
 function drawDots(now){
   requestAnimationFrame(drawDots);
-  if (!$("#lb").hidden) return;   // hidden behind the photo viewer
+  if (!lbEl.hidden) return;   // hidden behind the photo viewer
   if (!dotW) sizeDots();
   glow.on += (glow.target - glow.on) * 0.12;
   // Save battery: redraw right away when the view or the pointer glow changes, otherwise the slow wave only needs ~30 fps.
@@ -138,10 +152,18 @@ function drawDots(now){
   const tau = Math.PI * 2, k = 1 / (Math.SQRT2 * lam);
   // Most dots are batched by brightness level (one fill per level); only the few under the pointer are drawn one by one.
   const LV = 14, paths = Array.from({ length: LV }, () => new Path2D()), hot = [];
-  for (let y = oy; y < dotH + g; y += g) {
-    for (let x = ox; x < dotW + g; x += g) {
-      // Position along the bottom-left → top-right diagonal, moving with time.
-      const w = 0.5 + 0.5 * Math.sin(tau * ((x - y) * k - t * speed)), w3 = w * w * w;
+  // The wave runs along the bottom-left → top-right diagonal and moves with time. Every dot on one diagonal
+  // (same x - y) has the same brightness, so it is worked out once per diagonal instead of once per dot.
+  const cols = Math.ceil((dotW + g - ox) / g), rows = Math.ceil((dotH + g - oy) / g);
+  if (waveW.length < cols + rows + 1) { waveW = new Float64Array(cols + rows + 1); }
+  for (let d = -rows; d <= cols; d++) {
+    const w = 0.5 + 0.5 * Math.sin(tau * ((ox - oy + d * g) * k - t * speed));
+    waveW[d + rows] = w * w * w;
+  }
+  for (let j = 0; j < rows; j++) {
+    const y = oy + j * g;
+    for (let i = 0; i < cols; i++) {
+      const x = ox + i * g, w3 = waveW[i - j + rows];
       const a = A0 + A1 * w3;
       if (glow.on > 0.01) {
         const dx = x - glow.x, dy = y - glow.y, d2 = dx * dx + dy * dy;
@@ -164,10 +186,13 @@ requestAnimationFrame(drawDots);
 
 /* ---------------- camera ---------------- */
 let camSaveT, camReady = false;
+let camInv = "", camPct = "";
 function applyCam(){
   world.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;
-  world.style.setProperty("--inv", (1 / cam.s).toFixed(4));
-  $("#zoomPct").textContent = Math.round(cam.s * 100) + "%";
+  // Panning keeps the scale: only a zoom has to update the scale variable (it restyles every handle and title).
+  const inv = (1 / cam.s).toFixed(4), pct = Math.round(cam.s * 100) + "%";
+  if (inv !== camInv) { camInv = inv; world.style.setProperty("--inv", inv); }
+  if (pct !== camPct) { camPct = pct; zoomPctEl.textContent = pct; }
   positionCtx();
   scheduleHiRes();
   clearTimeout(camSaveT);
@@ -211,7 +236,7 @@ function build(it){
   el.dataset.id = it.id;
   if (it.type === "photo") {
     el.className = "item polaroid";
-    el.innerHTML = ROT_ZONES + `<div class="deco"></div><div class="ph"><img alt="" draggable="false" decoding="async"></div><div class="foot"><div class="cap" spellcheck="false"></div></div>` + HANDLES;
+    el.innerHTML = `<div class="deco"></div><div class="ph"><img alt="" draggable="false" decoding="async"></div><div class="foot"><div class="cap" spellcheck="false"></div></div>`;
     const img = el.querySelector("img");
     img.crossOrigin = "anonymous";   // lets an older photo's small copy be made from it (and keeps the browser cache consistent for downloads)
     img.addEventListener("error", () => { if (img.getAttribute("src")) el.classList.add("broken"); });
@@ -221,13 +246,13 @@ function build(it){
     el.innerHTML = `<svg><path class="hit"/><path class="ln"/></svg>`;
   } else if (it.type === "deco") {
     el.className = "item deco";
-    el.innerHTML = ROT_ZONES + `<div class="deco-body"></div>` + HANDLES;
+    el.innerHTML = `<div class="deco-body"></div>`;
   } else if (it.type === "note") {
     el.className = "item note";
-    el.innerHTML = `<div class="txt" spellcheck="false"></div>` + HANDLES;
+    el.innerHTML = `<div class="txt" spellcheck="false"></div>`;
   } else {
     el.className = "section";
-    el.innerHTML = `<svg class="sec-ol" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="16" ry="16"/></svg><div class="sec-title"><span class="sec-name" spellcheck="false"></span></div>` + HANDLES;
+    el.innerHTML = `<svg class="sec-ol" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="16" ry="16"/></svg><div class="sec-title"><span class="sec-name" spellcheck="false"></span></div>`;
   }
   return el;
 }
@@ -243,8 +268,13 @@ function swapSrc(img, src){
   pre.onload = go; pre.onerror = go; pre.src = src;
 }
 // When a photo is shown large on screen (zoomed in), load its full photo; go back to the small copy when zoomed out.
-let hiT;
-function scheduleHiRes(){ clearTimeout(hiT); hiT = setTimeout(hiResCheck, 200); }
+let hiT = 0;
+let hiDue = 0;
+function scheduleHiRes(){
+  // Runs 200 ms after the last change; a burst of changes reuses one timer instead of resetting it each time.
+  hiDue = performance.now() + 200;
+  if (!hiT) hiT = setTimeout(function due(){ const wait = hiDue - performance.now(); if (wait > 1) hiT = setTimeout(due, wait); else { hiT = 0; hiResCheck(); } }, 200);
+}
 // Older photos were saved without a small copy. When one loads on the board for someone who can edit,
 // make its small copy from the loaded image and save it, one at a time, so the next visit is fast.
 const healQ = [], healed = new Set(); let healRunning = false;
@@ -288,8 +318,9 @@ function hiResCheck(){
     if (!it || it.type !== "photo" || it._uploading || !hasThumb(it)) continue;
     // How many pixels of the small copy cover the frame's width (it is THUMB_MAX on its long side).
     const ar = clamp(it.ratio || 1, .4, 2.5), avail = THUMB_MAX * (frameKey(it) === "original" ? Math.min(1, 1 / ar) : Math.min(ar, 1 / ar));
-    const px = it.w * cam.s * dpr, r = el.getBoundingClientRect();
-    const vis = r.right > -100 && r.left < W + 100 && r.bottom > -100 && r.top < H + 100;
+    const px = it.w * cam.s * dpr, b = bounds(it);
+    const left = b.x * cam.s + cam.x, top = b.y * cam.s + cam.y, right = left + b.w * cam.s, bottom = top + b.h * cam.s;
+    const vis = right > -100 && left < W + 100 && bottom > -100 && top < H + 100;
     const hi = el.dataset.hi === "1";
     if (vis && px > avail * 1.15 && !hi) { el.dataset.hi = "1"; render(it); }
     else if (hi && (!vis || px < avail * .8)) { el.dataset.hi = ""; render(it); }
@@ -301,6 +332,7 @@ function render(it){
     el = build(it); els.set(it.id, el);
     (it.type === "section" ? secLayer : itemLayer).appendChild(el);
   }
+  el._size = null;
   el.style.left = it.x + "px";
   el.style.top = it.y + "px";
   el.style.zIndex = it.z || 0;
@@ -361,9 +393,14 @@ function render(it){
   }
   el.classList.toggle("sel", selected.has(it.id));
 }
+// Moves an item's element to its position and stacking order (all a drag changes), keeping its measured size.
+function place(it){
+  const el = els.get(it.id); if (!el) return;
+  el.style.left = it.x + "px"; el.style.top = it.y + "px"; el.style.zIndex = it.z || 0;
+}
 function removeEl(id){ const el = els.get(id); if (el) el.remove(); els.delete(id); }
 function renderSelection(){
-  for (const [id, el] of els) el.classList.toggle("sel", selected.has(id));
+  for (const [id, el] of els) { const on = selected.has(id); el.classList.toggle("sel", on); if (on) addGrips(el); }
   world.classList.toggle("single", selected.size === 1);
   buildCtx();
 }
@@ -1312,7 +1349,7 @@ addEventListener("pointermove", e => {
       for (const id of selected) { const it = items.get(id); if (it && it.type !== "section" && it.z !== maxZ) it.z = ++maxZ; }
     }
     const dx = w.x - g.start.x, dy = w.y - g.start.y;
-    for (const [id, s] of g.starts) { const it = items.get(id); if (!it) continue; busy.add(id); it.x = Math.round(s.x + dx); it.y = Math.round(s.y + dy); render(it); liveItem(it); }
+    for (const [id, s] of g.starts) { const it = items.get(id); if (!it) continue; busy.add(id); it.x = Math.round(s.x + dx); it.y = Math.round(s.y + dy); place(it); liveItem(it); }
     return;
   }
   if (g.kind === "resize") {
@@ -1360,14 +1397,17 @@ addEventListener("pointermove", e => {
       const overlap = b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
       if (it.type === "section" ? inside : overlap) hit.add(it.id);
     }
+    // Only items whose picked state changed are touched.
+    for (const id of selected) if (!hit.has(id)) els.get(id)?.classList.remove("sel");
+    for (const id of hit) if (!selected.has(id)) els.get(id)?.classList.add("sel");
     selected = hit;
-    for (const [id, el] of els) el.classList.toggle("sel", selected.has(id));
   }
 });
 
 // Save a finished drag. The gesture is passed in: endPointer clears the current gesture before it gets here,
 // and reading the (already cleared) current gesture meant dragged photos and chapters were never saved.
 function commitMove(g = gesture){
+  if (g && g.moved) scheduleHiRes();   // moved photos may now be shown large enough for their full image
   if (g && g.moved) for (const id of g.starts.keys()) { busy.delete(id); persist(items.get(id)); }
   else if (g) for (const id of g.starts.keys()) busy.delete(id);
 }

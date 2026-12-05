@@ -6,6 +6,7 @@ An infinite canvas for displaying photos as polaroids, grouped into titled chapt
 
 - Upload photos (file picker, camera, drag and drop, or paste) and they appear as polaroids with a "develop" effect
 - Frame sizes (Original, 1:1, 4:5, 3:4, 5:4, 16:9), film looks (Warm, Faded, Mono, Cool), washi tape or pin
+- 3D flower pins (blossom, daisy, sakura, tulip, rose, sunflower) in pastel colors or any custom color
 - Handwritten captions and notes, freehand pen with a vintage ink palette and custom colors
 - Chapters: titled areas you can jump to, play as a slideshow, or download as a PNG
 - Lightbox for full-size viewing, pan and zoom, one-finger pan and two-finger pinch on phones
